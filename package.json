@@ -1,0 +1,13 @@
+{
+  "name": "ftk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hex-map level prototype (three.js): fog of war, slot-roll combat, dialogue checks, boss with seals",
+  "scripts": {
+    "build": "sh build.sh",
+    "test:maps": "node test/maps.js"
+  },
+  "devDependencies": {
+    "three": "0.160.0"
+  }
+}

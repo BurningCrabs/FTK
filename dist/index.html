@@ -1,0 +1,2412 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Погасший маяк</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oranienbaum&family=Sofia+Sans+Semi+Condensed:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* layout: full-bleed 3D hex board; HUD is a set of cut-corner slate plaques pinned to the edges,
+     one dock at the bottom holds whatever the player decides next (steps, dialogue, battle actions) */
+  --night:#0e1620; --slate:#18232f; --slate-2:#223142; --line:#3b4e64;
+  --parch:#f1e8d3; --dim:#9db0c2; --brass:#e6ad42; --ember:#e5583c; --moss:#8cc06c; --seal:#72d3e3;
+  --display:'Oranienbaum','Cormorant Garamond',Georgia,serif;
+  --body:'Sofia Sans Semi Condensed','PT Sans Narrow','Arial Narrow',system-ui,sans-serif;
+  --cut:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px);
+  --hex:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--night);color:var(--parch);font:15px/1.35 var(--body);overflow:hidden;-webkit-user-select:none;user-select:none}
+[hidden]{display:none!important}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+button:disabled{cursor:default;opacity:.45}
+button:focus-visible{outline:2px solid var(--seal);outline-offset:2px}
+h1,h2{font-family:var(--display);font-weight:400;margin:0;text-wrap:balance}
+.plaque{background:rgba(14,22,32,.88);clip-path:var(--cut);padding:10px 12px}
+.btn{background:var(--brass);color:#1a1408;font-weight:800;letter-spacing:.06em;text-transform:uppercase;font-size:13px;padding:10px 18px;clip-path:var(--cut);transition:filter .15s,transform .15s}
+.btn:hover:not(:disabled){filter:brightness(1.12);transform:translateY(-1px)}
+.btn.ghost{background:var(--slate-2);color:var(--parch)}
+.btn.pulse{animation:pulse 1.2s infinite}
+.mini{background:var(--slate-2);padding:3px 9px;font-size:12px;font-weight:600;letter-spacing:.03em;clip-path:polygon(5px 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%,0 5px)}
+.mini:hover:not(:disabled){background:var(--line)}
+@keyframes pulse{50%{filter:brightness(1.25)}}
+
+.pips{display:inline-flex;gap:3px;vertical-align:middle}
+.pip{width:11px;height:12.6px;clip-path:var(--hex);background:var(--line);flex:none}
+.pip.hit{background:var(--brass)} .pip.miss{background:#7a2a1e} .pip.focus{background:var(--seal)} .pip.rot{background:var(--ember)} .pip.empty{background:#4c6078}
+.pips.big{gap:6px} .pips.big .pip{width:24px;height:27.6px}
+.pip.pop{animation:pop .25s}
+@keyframes pop{0%{transform:scale(.3)}70%{transform:scale(1.3)}}
+.bar{position:relative;height:15px;background:#0a1016;margin:5px 0 6px}
+.bar i{position:absolute;inset:0 auto 0 0;background:linear-gradient(#e86a4e,#c4432c);transition:width .3s}
+.bar em{position:absolute;inset:0;font-style:normal;font-size:11px;font-weight:600;line-height:15px;text-align:center;font-variant-numeric:tabular-nums;text-shadow:0 1px 2px #000}
+
+/* ---------- world HUD ---------- */
+#hud{position:fixed;inset:0;pointer-events:none}
+#hud>*{pointer-events:auto;position:absolute}
+#party{top:12px;left:12px;width:196px;display:flex;flex-direction:column;gap:6px}
+.card{background:rgba(14,22,32,.88);clip-path:var(--cut);padding:8px 10px 8px 14px;border-left:4px solid var(--tint)}
+.card-top{display:flex;justify-content:space-between;align-items:baseline}
+.card-top b{font-family:var(--display);font-size:19px;letter-spacing:.01em}
+.card-top span{color:var(--dim);font-size:12px;text-transform:uppercase;letter-spacing:.08em}
+.card-row{display:flex;gap:6px;align-items:center;min-height:20px}
+.card-row .pips{margin-right:auto}
+#status{top:12px;left:50%;transform:translateX(-50%);display:flex;gap:18px;align-items:center;white-space:nowrap}
+#status label{display:block;font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.1em;margin-bottom:3px}
+#dial{display:inline-flex;gap:2px}
+.seg{width:16px;height:8px;background:#d9b65a;opacity:.3} .seg.dusk{background:#e58a4a} .seg.night{background:#5f7fd0} .seg.now{opacity:1;height:12px;margin-top:-2px}
+#daytext{font-family:var(--display);font-size:18px;margin-left:8px;vertical-align:-1px}
+#rotnote{font-size:12px;color:var(--dim);margin-left:6px}
+#seals{display:flex;gap:10px}
+.seal{font-size:12px;color:var(--dim);display:inline-flex;align-items:center;gap:5px}
+.seal i{width:14px;height:16px;clip-path:var(--hex);background:var(--line)}
+.seal.on{color:var(--parch)} .seal.on i{background:var(--c)}
+#purse{top:12px;right:12px;width:252px}
+#purse .coins{display:flex;gap:4px 12px;flex-wrap:wrap;font-variant-numeric:tabular-nums;font-size:12.5px;color:var(--dim)}
+#purse .coins span b{font-family:var(--display);font-size:21px;font-weight:400;margin-right:4px;color:var(--parch)}
+#purse small{display:block;color:var(--dim);font-size:12px;margin-top:3px}
+#objective{margin:8px 0 8px;padding-top:8px;border-top:1px solid var(--line);font-size:14px;line-height:1.3}
+#purse .row{display:flex;gap:6px}
+#movebar{bottom:14px;left:50%;transform:translateX(-50%);display:flex;gap:14px;align-items:center;white-space:nowrap}
+#movetext{font-weight:600;min-width:128px}
+#log{left:12px;bottom:14px;width:min(330px,calc(50vw - 300px));display:flex;flex-direction:column;gap:4px;pointer-events:none}
+.logline{background:rgba(14,22,32,.82);padding:5px 9px;font-size:13px;border-left:2px solid var(--brass);transition:opacity .6s}
+.logline.gone{opacity:0}
+body[data-mode="title"] #hud,body[data-mode="battle"] #party,body[data-mode="battle"] #status,body[data-mode="battle"] #purse,body[data-mode="over"] #hud{display:none}
+body:not([data-mode="world"]) #movebar{display:none}
+body[data-mode="battle"] #log{bottom:auto;top:58px;width:300px}
+
+#tooltip{position:fixed;z-index:20;pointer-events:none;background:rgba(10,16,23,.95);padding:8px 11px;max-width:240px;clip-path:var(--cut);font-size:13px}
+#tooltip b{display:block;font-family:var(--display);font-size:17px;font-weight:400}
+#tooltip span{display:block;color:var(--dim)}
+#tooltip em{display:block;font-style:normal;color:var(--brass);margin-top:4px}
+#tooltip hr{border:0;border-top:1px solid var(--line);margin:6px 0}
+#tooltip b.enemy,#tooltip b.boss{color:var(--ember)} #tooltip b.quest{color:var(--brass)} #tooltip b.service{color:var(--seal)}
+#banner{position:fixed;top:22%;left:50%;transform:translateX(-50%);text-align:center;pointer-events:none;opacity:0;z-index:15;text-shadow:0 2px 14px rgba(0,0,0,.8)}
+#banner b{display:block;font-family:var(--display);font-weight:400;font-size:clamp(34px,6vw,60px);line-height:1}
+#banner span{display:block;margin-top:8px;font-size:15px;letter-spacing:.06em}
+#banner.show{animation:banner 2.6s}
+@keyframes banner{0%{opacity:0;transform:translate(-50%,12px)}12%,78%{opacity:1;transform:translate(-50%,0)}100%{opacity:0}}
+
+/* ---------- dialogue ---------- */
+#dialog,#result{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);width:min(700px,calc(100% - 24px));z-index:10;background:rgba(14,22,32,.95);clip-path:var(--cut);border-left:5px solid var(--tint,var(--brass));padding:16px 20px 16px 18px;max-height:calc(100% - 32px);overflow-y:auto}
+.dlg-head{display:flex;align-items:baseline;gap:12px;margin-bottom:8px}
+#dlg-speaker{font-family:var(--display);font-size:26px;color:var(--tint)}
+#dlg-role{color:var(--dim);font-size:12px;text-transform:uppercase;letter-spacing:.1em}
+#dlg-text{font-size:17px;line-height:1.45;max-width:62ch;margin:0 0 14px;user-select:text;-webkit-user-select:text}
+#dlg-text.fade{animation:fade .35s}
+@keyframes fade{from{opacity:.2;transform:translateY(3px)}}
+#dlg-choices{display:flex;flex-direction:column;gap:5px}
+.choice{display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;background:var(--slate-2);padding:9px 12px;border-left:3px solid transparent;font-size:15px;transition:background .12s,border-color .12s}
+.choice:hover:not(:disabled){background:#2b3d52;border-left-color:var(--brass)}
+.tag{flex:none;font-size:12px;font-weight:600;letter-spacing:.04em;padding:2px 7px;background:#0d151d;white-space:nowrap}
+.tag.chk{color:var(--seal)} .tag.gold{color:var(--brass)} .tag.fight{color:var(--ember);text-transform:uppercase}
+.chk-title{font-family:var(--display);font-size:22px}
+.chk-sub{color:var(--dim);font-size:13px;margin-bottom:10px}
+.chk-row,.ab-foot{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:12px}
+.focusctl{display:inline-flex;align-items:center;gap:6px;color:var(--seal);font-weight:600}
+.focusctl b{min-width:14px;text-align:center;font-variant-numeric:tabular-nums}
+.focusctl small{color:var(--dim);font-weight:400}
+.chance{color:var(--dim);font-variant-numeric:tabular-nums}
+.chance.good{color:var(--moss);font-weight:800;font-size:18px} .chance.bad{color:var(--ember);font-weight:800;font-size:18px}
+.chk-row .btn{margin-left:auto}
+#result{--tint:var(--moss);width:min(420px,calc(100% - 24px));bottom:50%;transform:translate(-50%,50%);z-index:12}
+#result h2{font-size:34px;color:var(--moss)} #result ul{margin:10px 0 16px;padding-left:18px;line-height:1.6}
+
+/* ---------- battle ---------- */
+#battle{position:fixed;inset:0;pointer-events:none;display:none}
+body[data-mode="battle"] #battle,body[data-mode="over"] #battle{display:block}
+#turnstrip{position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;gap:4px;flex-wrap:wrap;justify-content:center;width:calc(100% - 24px)}
+#turnstrip span{background:rgba(14,22,32,.85);padding:3px 9px;font-size:12px;font-weight:600;border-bottom:2px solid var(--moss);white-space:nowrap}
+#turnstrip span.enemy{border-bottom-color:var(--ember)} #turnstrip span.past{opacity:.35} #turnstrip span.now{background:var(--parch);color:#111}
+#plates,#floaters{position:absolute;inset:0}
+.plate{position:absolute;left:0;top:0;width:150px;padding:5px 8px 6px;background:rgba(14,22,32,.86);clip-path:var(--cut);text-align:left;pointer-events:auto;border-top:2px solid var(--moss);cursor:default;will-change:transform}
+.plate.enemy{border-top-color:var(--ember)}
+.plate b{font-size:13px;font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plate .bar{height:12px;margin:3px 0 4px} .plate .bar em{font-size:10px;line-height:12px}
+.plate-row{display:flex;gap:5px;align-items:center;flex-wrap:wrap;font-size:11px;color:var(--dim)}
+.plate .pip{width:8px;height:9.2px}
+.st{padding:0 4px;background:#0d151d;color:var(--parch)} .st.poison{color:var(--moss)} .st.burn{color:#ff9a4a} .st.stun{color:var(--brass)} .st.guard{color:var(--seal)} .st.weak{color:#c9a0f0}
+.plate.now{background:rgba(44,60,80,.95)}
+.plate.dead{opacity:.35}
+.plate.enemy.dead{display:none}
+.plate.target{cursor:pointer;background:#4a3a14;border-top-color:var(--brass);animation:pulse 1s infinite}
+.plate.target b::after{content:' ◆';color:var(--brass)}
+.plate.target:hover{background:#6a5218}
+.floater{position:absolute;transform:translate(-50%,-50%);font-family:var(--display);font-size:30px;text-shadow:0 2px 6px #000,0 0 2px #000;animation:floatup 1.1s forwards;pointer-events:none;white-space:nowrap}
+.floater.dmg{color:#ff7a5a} .floater.crit{font-size:42px;color:#ffd24a} .floater.heal{color:var(--moss)} .floater.miss{color:var(--dim);font-size:22px} .floater.poison{color:var(--moss)} .floater.burn{color:#ff9a4a}
+@keyframes floatup{0%{opacity:0;margin-top:10px}15%{opacity:1}100%{opacity:0;margin-top:-64px}}
+#rollstrip{position:absolute;top:52px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;background:rgba(14,22,32,.92);padding:8px 16px;clip-path:var(--cut);opacity:0;transition:opacity .2s;white-space:nowrap;border-left:4px solid var(--moss)}
+#rollstrip.show{opacity:1} #rollstrip.enemy{border-left-color:var(--ember)}
+#rollstrip b{font-family:var(--display);font-size:20px;font-weight:400} #rollstrip span{color:var(--dim)}
+#btn-bcam{position:absolute;top:12px;right:12px;pointer-events:auto;background:rgba(14,22,32,.9);padding:6px 11px}
+#actionbar{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);width:min(820px,calc(100% - 16px));pointer-events:auto}
+#actionbar:empty{display:none}
+.ab-head{display:flex;gap:10px;align-items:baseline;background:rgba(14,22,32,.92);padding:6px 12px;border-left:4px solid var(--tint);width:max-content}
+.ab-head b{font-family:var(--display);font-size:22px;font-weight:400;color:var(--tint)} .ab-head span{color:var(--dim);font-size:12px;text-transform:uppercase;letter-spacing:.08em}
+.ab-row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.abil{position:relative;text-align:left;background:rgba(24,35,47,.95);padding:9px 11px;border-top:3px solid var(--line);display:flex;flex-direction:column;gap:3px;min-width:0}
+.abil:hover{background:#26384c} .abil.sel{border-top-color:var(--brass);background:#2b3d52}
+.abil b{font-size:16px;font-weight:800} .abil small{color:var(--brass);font-size:12px} .abil em{font-style:normal;color:var(--dim);font-size:12.5px;line-height:1.25}
+.abil kbd{position:absolute;top:6px;right:8px;font:600 11px var(--body);color:var(--dim)}
+.ab-foot{background:rgba(14,22,32,.92);padding:8px 12px;margin-top:6px;min-height:46px}
+.hint{color:var(--brass);font-weight:600} .spacer{flex:1}
+
+/* ---------- title, endings, help ---------- */
+#title{position:fixed;inset:0;z-index:30;background:linear-gradient(90deg,rgba(14,22,32,.97) 0,rgba(14,22,32,.9) 380px,rgba(14,22,32,0) 760px);display:flex;align-items:center;padding:24px clamp(18px,5vw,64px)}
+.title-card{width:min(430px,100%)}
+.title-card small{letter-spacing:.2em;text-transform:uppercase;color:var(--brass);font-size:12px;font-weight:600}
+.title-card h1{font-size:clamp(46px,8vw,78px);line-height:.95;margin:10px 0 18px;letter-spacing:-.01em}
+.title-card p{font-size:17px;line-height:1.45;margin:0 0 14px}
+.title-card ul{margin:0 0 22px;padding:0;list-style:none;color:var(--dim);font-size:14.5px;line-height:1.5}
+.title-card li{padding-left:20px;position:relative}
+.title-card li::before{content:'';position:absolute;left:0;top:.42em;width:9px;height:10.4px;clip-path:var(--hex);background:var(--brass)}
+.title-card li b{color:var(--parch);font-weight:600}
+.title-row,.end-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.title-row span{color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums}
+#endscreen{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:rgba(10,16,23,.55);padding:16px}
+.end-card{width:min(520px,100%);background:rgba(14,22,32,.96);clip-path:var(--cut);padding:28px 30px;border-left:5px solid var(--brass)}
+.end-card.bad{border-left-color:var(--ember)}
+.end-card small{letter-spacing:.16em;text-transform:uppercase;color:var(--dim);font-size:12px}
+.end-card h2{font-size:48px;line-height:1;margin:8px 0 14px}
+.end-card p{font-size:17px;line-height:1.45;margin:0 0 14px}
+.end-card ul{list-style:none;padding:0;margin:0 0 20px;display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;color:var(--dim);font-variant-numeric:tabular-nums}
+#help{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;background:rgba(10,16,23,.7);padding:16px}
+.help-card{width:min(620px,100%);max-height:100%;overflow:auto;background:var(--slate);clip-path:var(--cut);padding:24px 28px}
+.help-card h2{font-size:32px;margin-bottom:10px}
+.help-card dl{margin:0 0 16px;display:grid;grid-template-columns:max-content 1fr;gap:6px 16px}
+.help-card dt{color:var(--brass);font-weight:600} .help-card dd{margin:0;color:var(--parch)}
+
+@media (max-width:760px){
+  body{font-size:14px}
+  #party{width:138px;top:8px;left:8px;gap:4px} .card{padding:5px 7px 5px 9px} .card-top span{display:none} .card-top b{font-size:16px}
+  #purse{width:150px;top:8px;right:8px;padding:7px 9px} #purse small,#purse .row{display:none} #objective{font-size:12px;margin:5px 0 0;padding-top:5px}
+  #purse .coins{gap:8px;font-size:12px} #purse .coins span b{font-size:16px}
+  #status{top:auto;bottom:66px;left:8px;right:8px;transform:none;gap:8px;padding:6px 9px;justify-content:space-between} #status label{display:none} #rotnote,#seals .seal{font-size:0} #seals{gap:4px} #daytext{font-size:15px}
+  #movebar{bottom:8px;gap:8px;padding:8px} #movetext{display:none}
+  #log{bottom:118px;left:8px;width:60vw}
+  #title{background:linear-gradient(0deg,rgba(14,22,32,.97) 0,rgba(14,22,32,.92) 62%,rgba(14,22,32,.2) 100%);align-items:flex-end}
+  .abil em{display:none} .abil{padding:7px 8px} .abil b{font-size:14px}
+  #btn-bcam{top:auto;bottom:calc(100% - 118px);right:8px}
+  .plate{width:92px;padding:3px 6px 4px} .plate-row{display:none} .plate .bar{margin-bottom:0} #dlg-text{font-size:15.5px} #dlg-speaker{font-size:22px}
+  .chance{font-size:12px}
+}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01s!important;transition-duration:.01s!important}}
+</style>
+</head>
+<body data-mode="title">
+<canvas id="gl"></canvas>
+
+<div id="hud">
+  <section id="party" aria-label="Отряд"></section>
+  <section id="status" class="plaque">
+    <div><label>Время</label><span id="dial"></span><span id="daytext"></span></div>
+    <div><label>Гниль</label><span class="pips" id="rot"></span><span id="rotnote"></span></div>
+    <div><label>Печати</label><span id="seals"></span></div>
+  </section>
+  <section id="purse" class="plaque">
+    <div class="coins"><span><b id="gold">0</b>золото</span><span><b id="herbs">0</b>травы</span><span><b id="tonics">0</b>тоники</span></div>
+    <small id="level"></small><small id="gear"></small>
+    <p id="objective"></p>
+    <div class="row"><button class="mini" id="btn-center">К отряду</button><button class="mini" id="btn-help">Правила</button></div>
+  </section>
+  <section id="movebar" class="plaque">
+    <span class="pips big" id="movepips"></span><span id="movetext"></span>
+    <button class="btn ghost" id="btn-rest" title="Доступен, пока отряд не двигался: немного здоровья и фокуса, ход заканчивается">Привал</button>
+    <button class="btn" id="btn-end">Конец хода</button>
+  </section>
+  <div id="log" aria-live="polite"></div>
+</div>
+
+<div id="battle">
+  <div id="plates"></div><div id="floaters"></div>
+  <div id="turnstrip"></div><div id="rollstrip"></div>
+  <button class="mini" id="btn-bcam" hidden title="Клавиша C">Камера по умолчанию</button>
+  <div id="actionbar"></div>
+</div>
+
+<div id="tooltip" hidden></div>
+<div id="banner"></div>
+
+<div id="dialog" hidden>
+  <div class="dlg-head"><span id="dlg-speaker"></span><span id="dlg-role"></span></div>
+  <p id="dlg-text"></p>
+  <div id="dlg-choices"></div>
+  <div id="dlg-check" hidden></div>
+</div>
+<div id="result" hidden></div>
+
+<div id="title">
+  <div class="title-card">
+    <small>Прототип уровня · гексы, отряд, слоты</small>
+    <h1>Погасший маяк</h1>
+    <p>Маяк Смотрителей молчит девятую ночь, и из-под Пепельной Короны ползёт Гниль. Соберите печати Корней, Вод и Ветров, пройдите Врата Пепла и верните огонь на башню, пока долина ещё дышит.</p>
+    <ul>
+      <li><b>Пять биомов</b> на одной гекс-карте: Пуща, Луга, Топь, Кряж, Пустошь</li>
+      <li><b>Слоты и фокус:</b> каждый удар и каждая проверка это бросок, фокус покупает гарантию</li>
+      <li><b>Гниль растёт с каждым рассветом.</b> Третья печать ослабит Короля, но стоит времени</li>
+    </ul>
+    <div class="title-row"><button class="btn" id="btn-start">В путь</button><button class="btn ghost" id="btn-reseed">Другая карта</button><span>карта № <span id="seedtext"></span></span></div>
+  </div>
+</div>
+<div id="endscreen" hidden></div>
+
+<div id="help" hidden>
+  <div class="help-card">
+    <h2>Правила</h2>
+    <dl>
+      <dt>Ход</dt><dd>В начале хода отряд бросает шаги: два гарантированы, ещё до четырёх зависят от Скорости. Подсвеченные гексы достижимы. Топь и Кряж стоят два шага за гекс.</dd>
+      <dt>Время</dt><dd>Шесть ходов в сутках, два последних ночные: обзор меньше, в глуши бывают засады. Костёр и поселения безопасны.</dd>
+      <dt>Гниль</dt><dd>Каждый рассвет добавляет метку: враги получают +10 % к здоровью и урону за метку. Камни Смотрителей могут её снять.</dd>
+      <dt>Слоты</dt><dd>Способность бросает несколько слотов против характеристики героя. Урон зависит от доли успехов, все успехи дают особый эффект, ни одного это промах.</dd>
+      <dt>Фокус</dt><dd>Очко фокуса превращает один слот в гарантированный успех. Работает и в бою, и в проверках в диалогах. Восстанавливается на рассвете, у костра и тоником.</dd>
+      <dt>Печати</dt><dd>Две открывают Врата Пепла. Каждая отнимает у Короля одну силу: лечение, огненный вал или призыв бесов.</dd>
+      <dt>Знания</dt><dd>То, что вы узнали в одном разговоре, открывает новые реплики в другом. Расспрашивайте.</dd>
+      <dt>Управление</dt><dd>Клик по гексу: идти. Перетаскивание: камера. Колесо: масштаб. Правая кнопка или Q/E: поворот. Пробел: конец хода.</dd>
+      <dt>В бою</dt><dd>Перетаскивание вращает и наклоняет камеру, колесо или щипок приближают, Q/E поворачивают, C возвращает вид. Клавиши 1–3 выбирают способность.</dd>
+    </dl>
+    <button class="btn" id="help-close">Понятно</button>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+(() => {
+'use strict';
+// ===== util: rng, noise, hex math, tweens =====
+const TAU = Math.PI * 2, SQ3 = Math.sqrt(3);
+let TIME_SCALE = 1;          // raised by the test harness to fast-forward animations
+let G = null;                // game state, created in newGame()
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+let rng = Math.random;       // gameplay rolls
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const pick = (arr, r = rng) => arr[Math.floor(r() * arr.length)];
+const randInt = (a, b) => a + Math.floor(rng() * (b - a + 1));
+const sleep = ms => new Promise(r => setTimeout(r, ms / TIME_SCALE));
+
+function hash2(x, y, s) {
+  let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(s, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+function vnoise(x, y, s) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  return lerp(lerp(hash2(xi, yi, s), hash2(xi + 1, yi, s), u), lerp(hash2(xi, yi + 1, s), hash2(xi + 1, yi + 1, s), u), v);
+}
+
+// pointy-top hexes, axial coords
+const HEX_DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+const hkey = (q, r) => q + ',' + r;
+const hexDist = (a, b) => { const dq = a.q - b.q, dr = a.r - b.r; return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2; };
+
+// tweens driven by the render loop
+const tweens = [];
+const easeInOut = k => k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+const easeOut = k => 1 - Math.pow(1 - k, 3);
+const easeOutBack = k => { const c = 1.70158; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2); };
+const linear = k => k;
+function tween(dur, fn, ease = easeInOut) {
+  return new Promise(res => tweens.push({ t: 0, dur: Math.max(.001, dur / TIME_SCALE), fn, ease, res }));
+}
+function updateTweens(dt) {
+  for (let i = tweens.length - 1; i >= 0; i--) {
+    const tw = tweens[i];
+    tw.t += dt;
+    const k = Math.min(1, tw.t / tw.dur);
+    tw.fn(tw.ease(k));
+    if (k >= 1) { tweens.splice(i, 1); tw.res(); }
+  }
+}
+
+// P(successes >= need) for n independent slots at chance p
+function chanceAtLeast(n, need, p) {
+  if (need <= 0) return 1;
+  if (need > n) return 0;
+  let tot = 0;
+  const C = (a, b) => { let r = 1; for (let i = 1; i <= b; i++) r = r * (a - b + i) / i; return r; };
+  for (let k = need; k <= n; k++) tot += C(n, k) * Math.pow(p, k) * Math.pow(1 - p, n - k);
+  return tot;
+}
+const $ = sel => document.querySelector(sel);
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+// ===== content: biomes, heroes, abilities, enemies, dialogues =====
+const STAT_NAMES = { str: 'Сила', per: 'Чутьё', int: 'Разум', spd: 'Скорость' };
+
+const BIOMES = {
+  forest: { name: 'Изумрудная Пуща', cost: 1, colors: [0x4f8a3c, 0x5a9644, 0x467d37], h: [.3, .6], ground: 0x4f8a3c,
+    decor: [['pine', 5], ['oak', 3], ['bush', 2], ['grass', 1.5], ['rock', .5]], count: [2, 4],
+    groups: [['wolf', 'wolf'], ['bandit', 'wolf'], ['bandit', 'bandit']] },
+  plains: { name: 'Золотые Луга', cost: 1, colors: [0xb7bf4e, 0xc7ca58, 0xa8b647], h: [.15, .35], ground: 0xb7bf4e,
+    decor: [['wheat', 4], ['grass', 3], ['haystack', .8], ['bush', 1], ['oak', .5], ['rock', .4]], count: [1, 3],
+    groups: [['bandit', 'bandit', 'bandit'], ['scarecrow', 'bandit'], ['chief', 'bandit']] },
+  swamp: { name: 'Гнилая Топь', cost: 2, colors: [0x4a6b55, 0x3f5f4f, 0x56755a], h: [.02, .14], ground: 0x4a6b55,
+    decor: [['deadTree', 3], ['reeds', 4], ['mushroom', 2], ['rock', .5], ['bush', .5]], count: [1, 3],
+    groups: [['toad', 'toad'], ['lurker', 'toad'], ['lurker', 'lurker']] },
+  frost: { name: 'Седой Кряж', cost: 2, colors: [0xdfe8ee, 0xcfdbe4, 0xeef3f6], h: [.55, 1.1], ground: 0xdfe8ee,
+    decor: [['snowPine', 4], ['iceShard', 1.5], ['rock', 2]], count: [0, 2],
+    groups: [['snowwolf', 'snowwolf'], ['golem'], ['golem', 'snowwolf']] },
+  ash: { name: 'Пепельная Пустошь', cost: 1, colors: [0x4a3f44, 0x55474a, 0x40363b], h: [.3, .7], ground: 0x4a3f44,
+    decor: [['ashSpike', 3], ['deadTree', 1.5], ['rock', 1.5], ['lava', 2.2]], count: [0, 2],
+    groups: [['imp', 'imp'], ['ashguard', 'imp'], ['ashguard', 'ashguard']] },
+};
+
+const HERO_DEFS = [
+  { id: 'brand', name: 'Бранд', cls: 'Кузнец', tint: '#e08a4a', hp: 36, armor: 2, focus: 2, main: 'str', hpGain: 7,
+    stats: { str: 76, per: 55, int: 45, spd: 55 }, abilities: ['smash', 'sweep', 'guard'],
+    model: { body: 0x8a5230, legs: 0x3b3028, skin: 0xe0a37a, hat: 'helm', hatColor: 0x9aa3ad, weapon: 'hammer', shield: 0x7a5a3a, belt: 0x3b3028 } },
+  { id: 'iva', name: 'Ива', cls: 'Следопыт', tint: '#8cc06c', hp: 28, armor: 1, focus: 3, main: 'per', hpGain: 5,
+    stats: { str: 50, per: 80, int: 55, spd: 76 }, abilities: ['shot', 'venom', 'volley'],
+    model: { body: 0x3f7a3a, legs: 0x4a3a2c, skin: 0xe8b48c, hat: 'hood', hatColor: 0x2f5a30, weapon: 'bow', belt: 0x6b4a2f } },
+  { id: 'miron', name: 'Мирон', cls: 'Книжник', tint: '#72a9e3', hp: 24, armor: 0, focus: 4, main: 'int', hpGain: 4,
+    stats: { str: 40, per: 60, int: 80, spd: 60 }, abilities: ['spark', 'chain', 'mend'],
+    model: { body: 0x3b4f9a, legs: 0x2b2f45, skin: 0xd9a07a, hat: 'wizard', hatColor: 0x2f3f77, weapon: 'staff', gem: 0x72d3e3, belt: 0xe6ad42 } },
+];
+
+// target is relative to the user: 'enemy' = one opponent, 'allEnemies' = every opponent
+const ABILITIES = {
+  smash: { name: 'Удар молота', stat: 'str', slots: 3, dmg: 10, kind: 'phys', target: 'enemy', perfect: { stun: 1 }, desc: 'Один враг. Все слоты: оглушение.' },
+  sweep: { name: 'Размах', stat: 'str', slots: 4, dmg: 6, kind: 'phys', target: 'allEnemies', desc: 'Бьёт по всем врагам.' },
+  guard: { name: 'Стена щитов', slots: 0, kind: 'buff', target: 'self', status: { type: 'guard', turns: 2, power: 3 }, desc: 'Броня +3 на два раунда. Враги чаще бьют по Бранду.' },
+  shot: { name: 'Меткий выстрел', stat: 'per', slots: 3, dmg: 9, kind: 'phys', target: 'enemy', ranged: 0xf1e8d3, perfect: { pierce: true, mult: 1.5 }, desc: 'Один враг. Все слоты: сквозь броню, урон ×1,5.' },
+  venom: { name: 'Ядовитая стрела', stat: 'per', slots: 4, dmg: 5, kind: 'phys', target: 'enemy', ranged: 0x8cc06c, status: { type: 'poison', turns: 3, power: 3, need: 3 }, desc: 'Три слота и больше: яд, 3 урона три хода.' },
+  volley: { name: 'Залп', stat: 'per', slots: 3, dmg: 5, kind: 'phys', target: 'allEnemies', ranged: 0xf1e8d3, desc: 'Стрелы по всем врагам.' },
+  spark: { name: 'Искра', stat: 'int', slots: 2, dmg: 7, kind: 'magic', target: 'enemy', ranged: 0x72d3e3, desc: 'Один враг. Магия не замечает броню.' },
+  chain: { name: 'Цепная молния', stat: 'int', slots: 4, dmg: 6, kind: 'magic', target: 'allEnemies', ranged: 0x9fe3ff, perfect: { status: { type: 'weak', turns: 3 } }, desc: 'Все враги, мимо брони. Все слоты: слабость.' },
+  mend: { name: 'Исцеление', stat: 'int', slots: 3, heal: 13, kind: 'heal', target: 'ally', perfect: { cleanse: true }, desc: 'Лечит союзника. Все слоты: снимает яд и огонь.' },
+  // enemies
+  bite: { name: 'Укус', slots: 2, dmg: 6, kind: 'phys', target: 'enemy' },
+  bite2: { name: 'Рваная пасть', slots: 3, dmg: 9, kind: 'phys', target: 'enemy' },
+  stab: { name: 'Удар кинжалом', slots: 3, dmg: 7, kind: 'phys', target: 'enemy' },
+  cleave: { name: 'Рубящий удар', slots: 3, dmg: 11, kind: 'phys', target: 'enemy' },
+  reap: { name: 'Жатва', slots: 2, dmg: 6, kind: 'phys', target: 'allEnemies' },
+  spit: { name: 'Ядовитый плевок', slots: 2, dmg: 6, kind: 'phys', target: 'enemy', ranged: 0x9acb4a, status: { type: 'poison', turns: 3, power: 2, need: 2 } },
+  grasp: { name: 'Хватка из ила', slots: 3, dmg: 11, kind: 'phys', target: 'enemy', perfect: { stun: 1 } },
+  curse: { name: 'Проклятие', slots: 3, dmg: 12, kind: 'magic', target: 'enemy', ranged: 0xb06fe3, status: { type: 'weak', turns: 3, need: 2 } },
+  miasma: { name: 'Гнилой туман', slots: 3, dmg: 6, kind: 'magic', target: 'allEnemies', ranged: 0x7fa86a, status: { type: 'poison', turns: 2, power: 2, need: 2 } },
+  frostbite: { name: 'Ледяные клыки', slots: 2, dmg: 9, kind: 'phys', target: 'enemy' },
+  slam: { name: 'Удар глыбой', slots: 4, dmg: 17, kind: 'phys', target: 'enemy', perfect: { stun: 1 } },
+  firespit: { name: 'Огненный плевок', slots: 2, dmg: 8, kind: 'magic', target: 'enemy', ranged: 0xff7a2a, status: { type: 'burn', turns: 2, power: 3, need: 2 } },
+  ashblade: { name: 'Пепельный клинок', slots: 3, dmg: 14, kind: 'phys', target: 'enemy' },
+  beaconblade: { name: 'Клинок погасшего маяка', slots: 4, dmg: 22, kind: 'phys', target: 'enemy' },
+  firewave: { name: 'Огненный вал', slots: 3, dmg: 10, kind: 'magic', target: 'allEnemies', ranged: 0xff5a1a, status: { type: 'burn', turns: 2, power: 3, need: 2 } },
+  firewave_weak: { name: 'Захлебнувшийся вал', slots: 3, dmg: 6, kind: 'phys', target: 'allEnemies', ranged: 0xb8805a },
+};
+
+const ENEMIES = {
+  wolf: { name: 'Волк', hp: 14, armor: 0, acc: 65, spd: 70, xp: 5, gold: [2, 5], model: 'wolf', tint: 0x6b6f76, abilities: ['bite'] },
+  alpha: { name: 'Вожак стаи', hp: 26, armor: 1, acc: 72, spd: 75, xp: 10, gold: [0, 0], model: 'wolf', tint: 0x3d4046, scale: 1.3, abilities: ['bite2'] },
+  bandit: { name: 'Разбойник', hp: 18, armor: 1, acc: 65, spd: 55, xp: 6, gold: [5, 9], model: 'bandit', abilities: ['stab'] },
+  chief: { name: 'Главарь', hp: 30, armor: 2, acc: 70, spd: 58, xp: 11, gold: [12, 18], model: 'chief', abilities: ['cleave', 'cleave', 'stab'] },
+  scarecrow: { name: 'Пугало-жнец', hp: 26, armor: 0, acc: 68, spd: 50, xp: 9, gold: [4, 8], model: 'scarecrow', abilities: ['reap', 'reap', 'stab'] },
+  toad: { name: 'Ядовитая жаба', hp: 22, armor: 1, acc: 68, spd: 45, xp: 9, gold: [3, 7], model: 'toad', abilities: ['spit'] },
+  lurker: { name: 'Топляк', hp: 34, armor: 2, acc: 68, spd: 40, xp: 12, gold: [6, 10], model: 'lurker', abilities: ['grasp'] },
+  witch: { name: 'Ведьма Мара', hp: 62, armor: 1, acc: 76, spd: 62, xp: 30, gold: [30, 40], model: 'witch', abilities: ['curse', 'miasma'] },
+  snowwolf: { name: 'Снежный волк', hp: 26, armor: 1, acc: 72, spd: 78, xp: 12, gold: [4, 8], model: 'wolf', tint: 0xe6eef5, abilities: ['frostbite'] },
+  golem: { name: 'Ледяной голем', hp: 56, armor: 4, acc: 66, spd: 30, xp: 22, gold: [10, 16], model: 'golem', abilities: ['slam'] },
+  imp: { name: 'Угольный бес', hp: 24, armor: 1, acc: 74, spd: 80, xp: 12, gold: [5, 9], model: 'imp', abilities: ['firespit'] },
+  ashguard: { name: 'Пепельный страж', hp: 48, armor: 4, acc: 70, spd: 45, xp: 20, gold: [10, 16], model: 'ashguard', abilities: ['ashblade'] },
+  king: { name: 'Пепельный Король', hp: 185, armor: 3, acc: 78, spd: 58, xp: 0, gold: [0, 0], model: 'king', boss: true, abilities: ['beaconblade', 'firewave'] },
+};
+
+const SEALS = {
+  roots: { name: 'Печать Корней', color: '#8cc06c', effect: 'Корона не затягивает раны Короля' },
+  waters: { name: 'Печать Вод', color: '#72a9e3', effect: 'Огненный вал слабее и не поджигает' },
+  winds: { name: 'Печать Ветров', color: '#d7e6ee', effect: 'Король не может призвать бесов' },
+};
+
+const POI_INFO = {
+  town: { name: p => p.townId === 'outpost' ? 'Застава Трёх Сосен' : 'Хлебный Двор', hint: 'Отдых, припасы, кузница', cat: 'service' },
+  camp: { name: 'Кострище', hint: 'Привал: лечение и фокус', cat: 'service' },
+  shrine: { name: 'Камень Смотрителей', hint: 'Одно благословение', cat: 'service' },
+  chest: { name: 'Сундук', hint: 'Добыча под замком', cat: 'event' },
+  hermit: { name: 'Роща Хранителя', hint: 'Здесь хранят Печать Корней', cat: 'quest' },
+  witch: { name: 'Хижина на сваях', hint: 'Здесь прячут Печать Вод', cat: 'quest' },
+  tower: { name: 'Дозорная башня', hint: 'Здесь вмёрзла Печать Ветров', cat: 'quest' },
+  gate: { name: 'Врата Пепла', hint: 'Откроются двум печатям', cat: 'quest' },
+  boss: { name: 'Погасший маяк', hint: 'Пепельный Король', cat: 'boss' },
+  courier: { name: 'Раненый гонец', hint: 'Кому-то нужна помощь', cat: 'event' },
+  mill: { name: 'Заброшенная мельница', hint: 'Из-под двери тянет дымом', cat: 'event' },
+  wisps: { name: 'Блуждающие огни', hint: 'Огни манят с тропы', cat: 'event' },
+  enemy: { name: p => groupName(p.group), hint: 'Враги на пути', cat: 'enemy' },
+};
+function groupName(g) {
+  const c = {};
+  g.forEach(id => c[ENEMIES[id].name] = (c[ENEMIES[id].name] || 0) + 1);
+  return Object.entries(c).map(([n, k]) => k > 1 ? `${n} ×${k}` : n).join(', ');
+}
+
+function shopChoices() {
+  return [
+    { label: 'Отдохнуть: полное лечение и фокус', cost: { gold: 8 }, if: () => partyHurt(), fx: () => { healAll(1); restoreFocus(); say('Отряд отдохнул.'); }, stay: true },
+    { label: 'Купить целебную траву', cost: { gold: 10 }, fx: () => { G.party.herbs++; }, stay: true },
+    { label: 'Купить тоник фокуса', cost: { gold: 12 }, fx: () => { G.party.tonics++; }, stay: true },
+    { label: () => `Заточить оружие: урон +2 (ступень ${G.party.wpn + 1})`, cost: () => ({ gold: 30 + G.party.wpn * 25 }), if: () => G.party.wpn < 2, fx: () => { G.party.wpn++; say('Оружие заточено.'); }, stay: true },
+    { label: () => `Укрепить доспехи: броня +1 (ступень ${G.party.arm + 1})`, cost: () => ({ gold: 35 + G.party.arm * 25 }), if: () => G.party.arm < 2, fx: () => { G.party.arm++; say('Доспехи укреплены.'); }, stay: true },
+  ];
+}
+
+const DIALOGS = {
+  outpost: {
+    speaker: 'Капитан Рада', role: 'Застава Трёх Сосен', tint: '#e08a4a', start: 'a', nodes: {
+      a: {
+        fx: ctx => { ctx.first = !G.flags.metRada; G.flags.metRada = true; },
+        text: ctx => ctx.first
+          ? 'Трое. Всё, что осталось от гарнизона. Маяк на востоке молчит девятую ночь, и с каждым рассветом Гниль подбирается ближе. Врата Пепла открываются только печатям старых Смотрителей: Корней, Вод и Ветров. Двух хватит, чтобы войти. Третья отнимет у Короля ещё одну силу. Если успеете.'
+          : 'Застава держится. Что вам нужно?',
+        choices: () => [{ label: 'Где искать печати?', to: 'b' }, ...shopChoices(), { label: 'В путь', end: true }],
+      },
+      b: {
+        text: 'Печать Корней хранит отшельник в глубине Пущи, к северу отсюда. Печать Вод утащила на Топь ведьма. Печать Ветров осталась в дозорной башне на Седом Кряже. И не тяните: каждый рассвет добавляет Гнили, а Гниль делает тварей злее.',
+        choices: [{ label: 'Понятно', to: 'a' }],
+      },
+    },
+  },
+  village: {
+    speaker: 'Староста Гнат', role: 'Хлебный Двор', tint: '#e6ad42', start: 'a', nodes: {
+      a: {
+        fx: ctx => { ctx.first = !G.flags.metGnat; G.flags.metGnat = true; },
+        text: ctx => ctx.first
+          ? 'Заставские! Значит, маяк и правда погас. У нас пугала по ночам сходят с шестов, а на мельнице засели лихие люди. Берите что нужно. Золото нам скоро будет ни к чему.'
+          : 'Чем богаты, тем и рады.',
+        choices: () => [{ label: 'Что слышно о печатях?', to: 'b' }, ...shopChoices(), { label: 'Уйти', end: true }],
+      },
+      b: {
+        text: 'Старухи говорят, огоньки на Топи знают, чего боится ведьма. А на Кряже стоит призрак: кто говорил с ним по-доброму, узнавал настоящее имя Короля. Имя сильнее меча, так у нас считают.',
+        choices: [{ label: 'Запомним', to: 'a' }],
+      },
+    },
+  },
+  camp: {
+    speaker: 'Кострище', role: 'Безопасное место', tint: '#e6ad42', start: 'a', nodes: {
+      a: {
+        text: 'Угли ещё тёплые, рядом сложены сухие дрова. Здесь можно переждать, не опасаясь засады.',
+        choices: [
+          { label: 'Разбить лагерь: лечение на 60 %, фокус восстановлен, ход заканчивается', fx: () => { healAll(.6); restoreFocus(); G.endTurnAfter = true; say('Отряд отдохнул у костра.'); }, end: true },
+          { label: 'Идти дальше', end: true },
+        ],
+      },
+    },
+  },
+  shrine: {
+    speaker: 'Камень Смотрителей', role: 'Одно благословение', tint: '#72d3e3', start: 'a', nodes: {
+      a: {
+        text: 'На обветренном камне ещё теплится знак маяка. Он откликнется один раз.',
+        choices: [
+          { label: 'Очистить землю: Гниль −2', if: () => G.rot > 0, fx: ctx => { addRot(-2); ctx.poi.done = true; say('Знак вспыхивает. Гниль отступает.'); }, end: true },
+          { label: 'Просить ясности: запас фокуса +1 каждому', fx: ctx => { G.party.heroes.forEach(h => { h.maxFocus++; h.focus++; }); ctx.poi.done = true; say('Мысли становятся острее.'); }, end: true },
+          { label: 'Просить стойкости: здоровье +6 каждому', fx: ctx => { G.party.heroes.forEach(h => { h.maxHp += 6; h.hp += 6; }); ctx.poi.done = true; say('Тепло камня остаётся в костях.'); }, end: true },
+          { label: 'Не трогать', end: true },
+        ],
+      },
+    },
+  },
+  chest: {
+    speaker: 'Сундук', role: 'Окован железом', tint: '#e6ad42', start: 'a', nodes: {
+      a: {
+        text: 'Сундук врос в землю, замок цел. Кто-то очень не хотел, чтобы его открыли без ключа.',
+        choices: [
+          { label: 'Сбить замок', check: { stat: 'str', slots: 3, need: 2 }, ok: 'open', fail: 'trap' },
+          { label: 'Вскрыть аккуратно', check: { stat: 'per', slots: 3, need: 2 }, ok: 'open', fail: 'trap' },
+          { label: 'Оставить', end: true },
+        ],
+      },
+      open: { fx: ctx => { ctx.loot = chestLoot(ctx.poi); ctx.poi.done = true; }, text: ctx => 'Крышка поддаётся. ' + ctx.loot },
+      trap: { fx: ctx => { ctx.hurt = hurtRandom(5); }, text: ctx => `Замок цел, а из щели бьёт игла. ${ctx.hurt}. Сундук можно попробовать открыть снова.` },
+    },
+  },
+  hermit: {
+    speaker: 'Хранитель Пущи', role: 'Роща Хранителя', tint: '#8cc06c', start: 'a', nodes: {
+      a: {
+        text: 'Тише. Корни слышат шаги. Вы пришли за печатью, как и тот, кто когда-то ушёл с её сестрой на восток и вернулся пеплом на ветру. Пуща отдаёт печать тем, кто понимает её, кормит её или может её защитить. Выбирайте.',
+        choices: [
+          { label: 'Ответить на загадку корней', if: () => !G.flags.riddleFailed, check: { stat: 'int', slots: 4, need: 4 }, ok: 'riddle', fail: 'riddleFail' },
+          { label: 'Оставить дар Пуще', cost: { gold: 25 }, to: 'gift' },
+          { label: 'Выйти против стражей рощи', to: { fight: { enemies: ['wolf', 'alpha', 'wolf'] }, win: 'trial' } },
+          { label: 'Кто ушёл на восток?', to: 'lore' },
+          { label: 'Уйти', end: true },
+        ],
+      },
+      lore: { text: 'Смотритель маяка. Он решил удержать огонь Короны голыми руками. Имя его помнит брат. Тот до сих пор стоит на посту в башне на Кряже, хотя давно не отбрасывает тени.', choices: [{ label: 'Вернуться к делу', to: 'a' }] },
+      riddle: { fx: ctx => { giveSeal('roots'); ctx.poi.done = true; }, text: '«Чем глубже во тьму, тем выше к свету». Верно, это корень. Возьмите печать. Пока она с вами, Корона не сможет затягивать раны своего хозяина.' },
+      riddleFail: { fx: ctx => { G.flags.riddleFailed = true; ctx.hurt = hurtAll(4); }, text: 'Нет. Пуща не любит пустых слов. Корни хлещут по ногам: каждый теряет 4 здоровья.', choices: [{ label: 'Попробовать иначе', to: 'a' }] },
+      gift: { fx: ctx => { giveSeal('roots'); ctx.poi.done = true; }, text: 'Монеты уходят в мох, как в воду. Пуща принимает дар. Печать ваша: пока она с вами, Корона не сможет затягивать раны своего хозяина.' },
+      trial: { fx: ctx => { giveSeal('roots'); ctx.poi.done = true; }, text: 'Стая отступает в тень. Хранитель кивает: защитить вы сумеете. Печать ваша. Пока она с вами, Корона не сможет затягивать раны своего хозяина.' },
+    },
+  },
+  witch: {
+    speaker: 'Ведьма Мара', role: 'Хижина на сваях', tint: '#b06fe3', start: 'a', nodes: {
+      a: {
+        text: 'Гости! Живые, тёплые, с бьющимися сердцами. Печать Вод лежит у меня в котле, очень уж хорошо на ней настаивается туман. Отдам. Не даром.',
+        choices: [
+          { label: 'Показать ведьме её отражение в клинке', if: () => G.flags.witchSecret, to: 'mirror' },
+          { label: 'Заплатить кровью: каждый теряет треть здоровья', to: 'blood' },
+          { label: 'Заплатить золотом', cost: { gold: 40 }, to: 'paid' },
+          { label: 'Перехитрить ведьму', check: { stat: 'per', slots: 4, need: 4 }, ok: 'trick', fail: { fight: { enemies: ['toad', 'witch', 'toad'], ambush: 'enemy' }, win: 'beaten' } },
+          { label: 'Забрать печать силой', to: { fight: { enemies: ['toad', 'witch', 'toad'] }, win: 'beaten' } },
+          { label: 'Уйти', end: true },
+        ],
+      },
+      mirror: { fx: ctx => { giveSeal('waters'); ctx.poi.done = true; }, text: 'Мара видит себя в полированной стали и с визгом закрывает лицо. Огни не солгали. Она швыряет печать вам под ноги и захлопывает дверь. С Печатью Вод огненный вал Короля захлебнётся.' },
+      blood: { fx: ctx => { G.party.heroes.forEach(h => { h.hp = Math.max(1, h.hp - Math.ceil(h.maxHp / 3)); }); giveSeal('waters'); ctx.poi.done = true; }, text: 'Три пореза, три капли в котёл. Ведьма облизывает ложку и вылавливает печать. С ней огненный вал Короля захлебнётся, не успев разгореться.' },
+      paid: { fx: ctx => { giveSeal('waters'); ctx.poi.done = true; }, text: 'Мара пробует монету на зуб и остаётся довольна. Печать Вод ваша: с ней огненный вал Короля захлебнётся, не успев разгореться.' },
+      trick: { fx: ctx => { giveSeal('waters'); G.party.tonics++; ctx.poi.done = true; }, text: 'Пока ведьма торгуется с Брандом, Ива меняет печать в котле на плоский камень. Заодно с полки исчезает тоник. Печать Вод ваша: огненный вал Короля захлебнётся.' },
+      beaten: { fx: ctx => { giveSeal('waters'); ctx.poi.done = true; }, text: 'Котёл опрокинут, туман расползается по Топи. Печать Вод лежит в иле, ещё тёплая. С ней огненный вал Короля захлебнётся, не успев разгореться.' },
+    },
+  },
+  tower: {
+    speaker: 'Призрак Орвин', role: 'Дозорная башня', tint: '#9fd8ff', start: 'a', nodes: {
+      a: {
+        text: 'Стой, кто идёт… Нет, не отвечайте. Я спрашиваю это каждую ночь, и отвечает только ветер. Вы за печатью. Она вмёрзла в лёд под башней, и сторожит её тот, кого я сам когда-то вытесал из скалы.',
+        choices: [
+          { label: 'Достать печать, не разбудив голема', check: { stat: 'per', slots: 3, need: 3 }, ok: 'quiet', fail: { fight: { enemies: ['golem', 'snowwolf'], ambush: 'enemy' }, win: 'smashed' } },
+          { label: 'Разбить голема', to: { fight: { enemies: ['golem', 'snowwolf'] }, win: 'smashed' } },
+          { label: 'Кого ты ждёшь на этом посту?', if: () => !G.flags.knowsName, to: 'name' },
+          { label: 'Уйти', end: true },
+        ],
+      },
+      name: { fx: () => { G.flags.knowsName = true; say('Вы узнали имя Короля: Альдрик.'); }, text: 'Брата. Альдрика. Он был последним Смотрителем маяка. Когда огонь начал гаснуть, он надел Пепельную Корону, чтобы удержать пламя в себе. Корона удержала его. Если увидите его, скажите, что Орвин не оставил пост.', choices: [{ label: 'Мы передадим', to: 'a' }] },
+      quiet: { fx: ctx => { giveSeal('winds'); ctx.poi.done = true; }, text: 'Лёд отдаёт печать без единого треска. Голем спит дальше. Пока Печать Ветров с вами, пепел не поднимется по зову Короля: бесы не придут.' },
+      smashed: { fx: ctx => { giveSeal('winds'); ctx.poi.done = true; }, text: 'Голем рассыпается на глыбы, и одна из них раскалывается точно по печати. Пока Печать Ветров с вами, пепел не поднимется по зову Короля: бесы не придут.' },
+    },
+  },
+  courier: {
+    speaker: 'Раненый гонец', role: 'У обочины', tint: '#e6ad42', start: 'a', nodes: {
+      a: {
+        text: 'Гонец с перебитой ногой сидит у дороги и прижимает к груди сумку заставы. «Разбойники забрали коня. Донесение уже никому не нужно, но карта… карта вам пригодится».',
+        choices: [
+          { label: 'Перевязать его: потратить целебную траву', if: () => G.party.herbs > 0, fx: () => { G.party.herbs--; }, to: 'helped' },
+          { label: 'Вправить ногу самим', check: { stat: 'int', slots: 2, need: 2 }, ok: 'helped', fail: 'fainted' },
+          { label: 'Забрать сумку и уйти', to: 'robbed' },
+          { label: 'Пройти мимо', end: true },
+        ],
+      },
+      helped: { fx: ctx => { revealQuestSites(); G.party.tonics++; ctx.poi.done = true; }, text: 'Гонец разворачивает карту и отмечает углём три места: рощу, хижину на сваях и башню. «И вот ещё, из запасов заставы». Вы получаете тоник. Места печатей открыты на карте.' },
+      fainted: { fx: ctx => { revealQuestSites(); ctx.poi.done = true; }, text: 'Он вскрикивает и теряет сознание. Вы оставляете ему воды и берёте карту: места печатей открыты.' },
+      robbed: { fx: ctx => { addGold(15); addRot(1); ctx.poi.done = true; }, text: 'В сумке жалованье гарнизона: 15 золота. Гонец смотрит вам вслед и молчит. Гниль любит такие поступки: её стало на одну метку больше.' },
+    },
+  },
+  mill: {
+    speaker: 'Заброшенная мельница', role: 'Золотые Луга', tint: '#e5583c', start: 'a', nodes: {
+      a: {
+        text: 'Крылья не крутятся, хотя ветер есть. Из-под двери тянет дымом и жареным мясом: кто-то устроился внутри как дома.',
+        choices: [
+          { label: 'Выбить дверь', to: { fight: { enemies: ['bandit', 'chief', 'bandit'] }, win: 'won' } },
+          { label: 'Сначала заглянуть в окно', check: { stat: 'per', slots: 3, need: 2 }, ok: { fight: { enemies: ['bandit', 'chief', 'bandit'], ambush: 'party' }, win: 'won' }, fail: { fight: { enemies: ['bandit', 'chief', 'bandit'], ambush: 'enemy' }, win: 'won' } },
+          { label: 'Уйти', end: true },
+        ],
+      },
+      won: { fx: ctx => { addGold(30); G.party.wpn = Math.min(3, G.party.wpn + 1); ctx.poi.done = true; }, text: 'В сундуке главаря 30 золота и точильный камень с клеймом заставы. Оружие отряда стало острее: урон +2.' },
+    },
+  },
+  wisps: {
+    speaker: 'Блуждающие огни', role: 'Гнилая Топь', tint: '#9ff0d0', start: 'a', nodes: {
+      a: {
+        text: 'Три огонька качаются над трясиной и отплывают ровно на шаг каждый раз, когда вы делаете шаг к ним.',
+        choices: [
+          { label: 'Идти за огнями', check: { stat: 'per', slots: 3, need: 2 }, ok: 'cart', fail: { fight: { enemies: ['lurker', 'toad'], ambush: 'enemy' }, win: 'mud' } },
+          { label: 'Заговорить с огнями', if: () => !G.flags.witchSecret, check: { stat: 'int', slots: 3, need: 2 }, ok: 'secret', fail: 'silent' },
+          { label: 'Не сходить с тропы', end: true },
+        ],
+      },
+      cart: { fx: ctx => { addGold(30); G.party.herbs++; ctx.poi.done = true; }, text: 'Огни приводят к затонувшей повозке. В ящике под сиденьем 30 золота и связка целебной травы.' },
+      mud: { fx: ctx => { ctx.poi.done = true; }, text: 'Топляки возвращаются в ил. Огни гаснут один за другим, будто им стало неловко.' },
+      secret: { fx: () => { G.flags.witchSecret = true; say('Вы узнали слабость ведьмы.'); }, text: 'Огни складываются в лицо. «Мара боится собственного отражения, — шепчут они. — Покажите ей сталь, а не золото».', choices: [{ label: 'Спасибо', to: 'a' }] },
+      silent: { text: 'Огни молчат и только качаются, как поплавки.', choices: [{ label: 'Ладно', to: 'a' }] },
+    },
+  },
+  gate: {
+    speaker: 'Врата Пепла', role: 'Чёрный камень, три гнезда', tint: '#e5583c', start: 'a', nodes: {
+      a: {
+        text: () => sealCount() < 2
+          ? `В чёрном камне три гнезда. У вас печатей: ${sealCount()} из 3. Врата не дрогнут, пока в них не лягут хотя бы две.`
+          : sealCount() === 2
+            ? 'Две печати встают в гнёзда. Камень расходится с гулом, в лицо бьёт жар. Третье гнездо пусто: Король сохранит одну из своих сил.'
+            : 'Три печати встают в гнёзда. Камень расходится с гулом, и жар за ним кажется слабее, чем должен быть.',
+        choices: [
+          { label: 'Войти в Пустошь', if: () => sealCount() >= 2, fx: ctx => { ctx.poi.done = true; ctx.enter = true; say('Врата Пепла открыты.'); }, end: true },
+          { label: 'Отойти', end: true },
+        ],
+      },
+    },
+  },
+  king: {
+    speaker: 'Пепельный Король', role: 'Погасший маяк', tint: '#ff7a2a', start: 'a', nodes: {
+      a: {
+        text: 'Ещё трое со свечой против пожара. Я держал этот огонь, когда ваши деды были детьми. Я и есть маяк. Уходите или станете топливом.',
+        choices: [
+          { label: 'Альдрик. Орвин всё ещё на посту. Он ждёт тебя', if: () => G.flags.knowsName, to: 'named' },
+          { label: 'Мы пришли погасить Корону', to: { fight: { enemies: ['king'], boss: true }, win: 'fallen' } },
+          { label: 'Отдай огонь добровольно', check: { stat: 'int', slots: 3, need: 3 }, ok: 'doubt', fail: { fight: { enemies: ['king'], boss: true, ambush: 'enemy' }, win: 'fallen' } },
+          { label: 'Отступить', end: true },
+        ],
+      },
+      named: {
+        fx: () => { G.flags.kingShaken = true; },
+        text: '…Орвин? Пост… Я велел ему уходить. Пламя в глазницах дрожит. Корона стискивает его виски, но рука с клинком опускается.',
+        choices: [{ label: 'Сейчас!', to: { fight: { enemies: ['king'], boss: true }, win: 'fallen' } }],
+      },
+      doubt: {
+        fx: () => { G.flags.kingDoubt = true; },
+        text: 'Он долго молчит. Корона жжёт его за это молчание: по доспеху бегут трещины. «Нет. Она не отпустит». Клинок поднимается, но медленнее, чем мог бы.',
+        choices: [{ label: 'К бою', to: { fight: { enemies: ['king'], boss: true }, win: 'fallen' } }],
+      },
+      fallen: {
+        text: 'Корона катится по камням, ещё горячая. Над долиной впервые за девять ночей тихо. Что делать с огнём?',
+        choices: [
+          { label: 'Разбить Корону молотом', fx: () => { G.ending = 'break'; }, end: true },
+          { label: 'Вернуть огонь на маяк', fx: () => { G.ending = 'light'; }, end: true },
+          { label: 'Отнести Корону Орвину', if: () => G.flags.knowsName, fx: () => { G.ending = 'orvin'; }, end: true },
+        ],
+      },
+    },
+  },
+};
+
+const ENDINGS = {
+  break: { title: 'Темнота без сторожа', text: 'Бранд бьёт один раз. Огонь гаснет навсегда, и Гнили больше нечем питаться. Долина запомнит темноту и научится жить без маяка.' },
+  light: { title: 'Смена караула', text: 'Пламя встаёт над башней чистое, без пепла. Кому-то придётся его беречь. Трое переглядываются: караул принят.' },
+  orvin: { title: 'Пост сдал', text: 'Призрак принимает Корону обеими руками. «Пост сдал», говорит он кому-то за вашим плечом, и ветер на Кряже стихает впервые за много зим.' },
+};
+
+function enemyDialog(poi) {
+  const g = poi.group, power = g.reduce((s, id) => s + ENEMIES[id].xp, 0), ref = 8 + G.party.level * 7;
+  const threat = power < ref * .8 ? 'невысокая' : power < ref * 1.5 ? 'серьёзная' : 'смертельная';
+  const f = extra => ({ fight: Object.assign({ enemies: g, canFlee: true }, extra), win: 'won' });
+  return {
+    speaker: groupName(g), role: BIOMES[poi.hex.biome].name, tint: '#e5583c', start: 'a', nodes: {
+      a: {
+        text: `Враги пока не заметили отряд. Угроза ${threat}.` + (G.rot > 0 ? ` Гниль усиливает их на ${G.rot * 10} %.` : ''),
+        choices: [
+          { label: 'В бой', to: f({}) },
+          { label: 'Устроить засаду: при успехе враги пропустят первый раунд', check: { stat: 'per', slots: 3, need: 2 }, ok: f({ ambush: 'party' }), fail: f({ ambush: 'enemy' }) },
+          { label: 'Прокрасться мимо: без боя и без добычи', check: { stat: 'spd', slots: 4, need: 3 }, ok: 'sneak', fail: f({ ambush: 'enemy' }) },
+          { label: 'Отступить', end: true },
+        ],
+      },
+      won: { fx: ctx => { ctx.poi.done = true; ctx.enter = true; }, auto: true },
+      sneak: { fx: ctx => { ctx.poi.done = true; ctx.enter = true; }, text: 'Вы обходите их по широкой дуге. Когда они оборачиваются, вас уже нет.' },
+    },
+  };
+}
+// ===== low-poly models built from primitives =====
+const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+const cyl = (rt, rb, h, n = 6) => new THREE.CylinderGeometry(rt, rb, h, n);
+const cone = (r, h, n = 6) => new THREE.ConeGeometry(r, h, n);
+const ico = r => new THREE.IcosahedronGeometry(r, 0);
+const dode = r => new THREE.DodecahedronGeometry(r, 0);
+const octa = r => new THREE.OctahedronGeometry(r, 0);
+
+function TM(x = 0, y = 0, z = 0, s = 1, rx = 0, ry = 0, rz = 0) {
+  const sc = typeof s === 'number' ? new THREE.Vector3(s, s, s) : new THREE.Vector3(s[0], s[1], s[2]);
+  return new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), sc);
+}
+// one coloured piece of a merged static mesh
+function P(geo, color, x, y, z, s, rx, ry, rz) {
+  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  g.applyMatrix4(TM(x, y, z, s, rx, ry, rz));
+  const n = g.attributes.position.count, col = new Float32Array(n * 3), c = new THREE.Color(color);
+  for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+  return { pos: g.attributes.position.array, col };
+}
+function mergeParts(parts) {
+  let total = 0;
+  parts.forEach(p => total += p.pos.length);
+  const pos = new Float32Array(total), col = new Float32Array(total);
+  let o = 0;
+  for (const p of parts) { pos.set(p.pos, o); col.set(p.col, o); o += p.pos.length; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.computeVertexNormals();   // non-indexed => faceted
+  return g;
+}
+
+const MATS = new Map();
+function lam(color) { let m = MATS.get(color); if (!m) { m = new THREE.MeshLambertMaterial({ color }); MATS.set(color, m); } return m; }
+function glow(color) { const k = 'g' + color; let m = MATS.get(k); if (!m) { m = new THREE.MeshBasicMaterial({ color }); MATS.set(k, m); } return m; }
+let propMat = null;
+function getPropMat() { return propMat || (propMat = new THREE.MeshLambertMaterial({ vertexColors: true })); }
+const darken = (c, f) => new THREE.Color(c).multiplyScalar(f).getHex();
+
+function M(geo, mat, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  return m;
+}
+function SM(parts) { const m = new THREE.Mesh(mergeParts(parts), getPropMat()); m.castShadow = true; m.receiveShadow = true; return m; }
+
+// ---------- scenery (instanced per type) ----------
+const PROP_BUILDERS = {
+  pine: () => [P(cyl(.06, .09, .3, 5), 0x6b4a2f, 0, .15, 0), P(cone(.34, .5, 6), 0x2f6b3a, 0, .5, 0), P(cone(.27, .45, 6), 0x377a42, 0, .8, 0), P(cone(.18, .4, 6), 0x3f8a4a, 0, 1.08, 0)],
+  oak: () => [P(cyl(.07, .1, .42, 5), 0x6b4a2f, 0, .21, 0), P(ico(.36), 0x5fa043, 0, .7, 0), P(ico(.24), 0x6fb04d, .22, .55, .1), P(ico(.2), 0x54953c, -.2, .58, -.12)],
+  bush: () => [P(ico(.2), 0x4f9440, 0, .13, 0, [1, .75, 1]), P(ico(.13), 0x5aa348, .16, .1, .08)],
+  grass: () => [P(cone(.05, .26, 4), 0x6fae4a, 0, .13, 0), P(cone(.045, .2, 4), 0x7cbb55, .09, .1, .04, 1, 0, 0, -.25), P(cone(.045, .22, 4), 0x62a043, -.08, .11, -.03, 1, 0, 0, .25)],
+  wheat: () => [0, 1, 2, 3, 4].map(i => P(cone(.04, .42, 4), i % 2 ? 0xe0bf4c : 0xd2ae3c, Math.cos(i * 1.26) * .11, .21, Math.sin(i * 1.26) * .11, 1, Math.sin(i) * .12, 0, Math.cos(i) * .12)),
+  haystack: () => [P(cyl(.2, .3, .3, 7), 0xd4a93c, 0, .15, 0), P(cone(.24, .22, 7), 0xc79a32, 0, .41, 0)],
+  rock: () => [P(dode(.22), 0x8a8f96, 0, .12, 0, [1, .7, 1]), P(dode(.12), 0x9aa0a6, .2, .07, .1, [1, .8, 1], .4, .6, 0)],
+  deadTree: () => [P(cyl(.04, .08, .75, 5), 0x5a4a42, 0, .37, 0), P(cyl(.02, .035, .36, 4), 0x5a4a42, .13, .58, 0, 1, 0, 0, -.9), P(cyl(.02, .03, .28, 4), 0x4f413a, -.1, .46, .03, 1, 0, 0, 1)],
+  mushroom: () => [P(cyl(.04, .05, .18, 5), 0xe6dcc8, 0, .09, 0), P(cone(.17, .12, 7), 0xb0413e, 0, .24, 0), P(cyl(.025, .03, .1, 5), 0xe6dcc8, .16, .05, .08), P(cone(.09, .07, 6), 0x9a4a8a, .16, .13, .08)],
+  reeds: () => [0, 1, 2, 3].flatMap(i => { const x = Math.cos(i * 1.7) * .1, z = Math.sin(i * 1.7) * .1, h = .42 + i * .06; return [P(cyl(.012, .012, h, 3), 0x7c8b4a, x, h / 2, z), P(cyl(.028, .028, .11, 4), 0x5a3d2a, x, h, z)]; }),
+  snowPine: () => [P(cyl(.06, .09, .3, 5), 0x5a4638, 0, .15, 0), P(cone(.34, .5, 6), 0x4f7f75, 0, .5, 0), P(cone(.27, .45, 6), 0xdfecef, 0, .8, 0), P(cone(.18, .4, 6), 0xf4f9fa, 0, 1.08, 0)],
+  iceShard: () => [P(octa(.2), 0x9fd8ea, 0, .3, 0, [.6, 1.8, .6]), P(octa(.13), 0xbfe6f2, .17, .16, .06, [.6, 1.6, .6], 0, 0, -.4)],
+  mountain: () => [P(cone(.86, 1.5, 5), 0xa9aeb4, 0, .75, 0), P(cone(.37, .65, 5), 0xf6f8fa, 0, 1.19, 0), P(cone(.52, .9, 5), 0x959aa1, .42, .45, .22, 1, 0, .6, 0), P(cone(.4, .6, 4), 0x8b9097, -.45, .3, -.2, 1, 0, .3, 0)],
+  ashSpike: () => [P(cone(.12, .72, 4), 0x2a2226, 0, .36, 0, 1, .12, 0, .1), P(cone(.08, .42, 4), 0x35292c, .18, .21, .08, 1, -.15, 0, -.2)],
+  lava: () => [P(cyl(.22, .22, .02, 5), 0xffffff, 0, .012, 0, [1.5, 1, .45], 0, .5, 0), P(cyl(.14, .14, .02, 5), 0xffffff, .2, .012, .2, [1.3, 1, .4], 0, -.7, 0)],
+};
+const PROP_GEO = {};
+function propGeo(type) { if (!PROP_GEO[type]) { PROP_GEO[type] = mergeParts(PROP_BUILDERS[type]()); PROP_GEO[type].userData.shared = true; } return PROP_GEO[type]; }
+// frees GPU buffers of a removed object; cached materials and shared scenery geometry stay
+function disposeObj(obj) {
+  obj.traverse(c => {
+    if (c.isInstancedMesh) c.dispose();
+    if (c.geometry && !c.geometry.userData.shared) c.geometry.dispose();
+    if (c.userData.own && c.material) c.material.dispose();
+  });
+}
+
+// ---------- characters ----------
+function makeWeapon(type, o) {
+  const w = new THREE.Group(), wood = lam(0x6b4a2f), steel = lam(0xb9c2cc);
+  w.position.y = -.42;
+  if (type === 'hammer') { w.add(M(cyl(.03, .03, .7, 5), wood, 0, .28, 0), M(box(.28, .17, .17), lam(0x7d858e), 0, .64, 0)); w.rotation.x = .5; }
+  else if (type === 'sword') { w.add(M(box(.06, .56, .025), steel, 0, .36, 0), M(box(.2, .04, .05), lam(0x8a6a2a), 0, .07, 0)); w.rotation.x = .6; }
+  else if (type === 'dagger') { w.add(M(box(.05, .3, .02), steel, 0, .2, 0), M(box(.13, .03, .04), wood, 0, .05, 0)); w.rotation.x = .7; }
+  else if (type === 'staff') { w.add(M(cyl(.025, .03, 1.15, 5), wood, 0, .35, 0), M(octa(.09), glow(o.gem || 0x72d3e3), 0, 1, 0)); }
+  else if (type === 'greatsword') { w.add(M(box(.14, 1.2, .04), glow(0xff8a3a), 0, .72, 0), M(box(.07, 1.1, .05), lam(0x2a2024), 0, .68, 0), M(box(.36, .06, .08), lam(0x1f181b), 0, .1, 0)); w.rotation.x = .55; }
+  else if (type === 'scythe') { const b = M(box(.44, .07, .02), steel, .2, .9, 0); b.rotation.z = -.3; w.add(M(cyl(.025, .025, 1.15, 5), wood, 0, .35, 0), b); w.rotation.x = .25; }
+  return w;
+}
+function makeHumanoid(o = {}) {
+  const g = new THREE.Group(), parts = {};
+  const skin = o.skin ?? 0xe0a37a, bodyC = o.body ?? 0x666666, legC = o.legs ?? 0x333333;
+  if (o.pole) g.add(M(cyl(.04, .04, .5, 5), lam(0x6b4a2f), 0, .2, 0));
+  else g.add(M(box(.15, .34, .17), lam(legC), -.11, .17, 0), M(box(.15, .34, .17), lam(legC), .11, .17, 0));
+  const torso = new THREE.Group();
+  torso.position.y = .34;
+  g.add(torso); parts.torso = torso;
+  torso.add(M(box(.44, .46, .27), lam(bodyC), 0, .23, 0));
+  if (o.belt) torso.add(M(box(.46, .07, .29), lam(o.belt), 0, .06, 0));
+  if (o.cape) { const c = M(box(.44, .66, .04), lam(o.cape), 0, .14, -.18); c.rotation.x = .14; torso.add(c); }
+  if (o.spikes) { for (const s of [-1, 1]) { const sp = M(cone(.09, .3, 4), lam(o.spikes), s * .3, .56, 0); sp.rotation.z = -s * .5; torso.add(sp); } }
+  if (o.ember) torso.add(M(octa(.09), glow(o.ember), 0, .27, .14));
+  const head = new THREE.Group();
+  head.position.y = .46;
+  torso.add(head); parts.head = head;
+  head.add(M(box(.3, .28, .28), lam(skin), 0, .15, 0));
+  const eye = o.glowEyes ? glow(o.glowEyes) : lam(0x1a1a1a);
+  head.add(M(box(.05, .05, .02), eye, -.07, .17, .145), M(box(.05, .05, .02), eye, .07, .17, .145));
+  const hc = o.hatColor ?? 0x555555;
+  if (o.hat === 'helm') head.add(M(box(.34, .14, .32), lam(hc), 0, .31, 0), M(box(.05, .14, .03), lam(hc), 0, .2, .15));
+  else if (o.hat === 'hood') { const c = M(cone(.26, .34, 4), lam(hc), 0, .42, -.02); c.rotation.y = Math.PI / 4; head.add(c, M(box(.32, .3, .06), lam(hc), 0, .16, -.16)); }
+  else if (o.hat === 'wizard') { const c = M(cone(.2, .48, 6), lam(hc), 0, .55, -.03); c.rotation.x = -.14; head.add(M(cyl(.3, .3, .03, 8), lam(hc), 0, .3, 0), c); }
+  else if (o.hat === 'crown') { head.add(M(cyl(.2, .18, .1, 6), glow(hc), 0, .33, 0)); for (let i = 0; i < 6; i++) head.add(M(cone(.04, .16, 4), glow(hc), Math.sin(i * TAU / 6) * .17, .45, Math.cos(i * TAU / 6) * .17)); }
+  else if (o.hat === 'horns') { for (const s of [-1, 1]) { const h = M(cone(.05, .2, 4), lam(hc), s * .12, .37, 0); h.rotation.z = -s * .45; head.add(h); } }
+  else if (o.hat === 'straw') head.add(M(cyl(.36, .36, .03, 8), lam(hc), 0, .3, 0), M(cone(.18, .2, 8), lam(hc), 0, .41, 0));
+  else if (o.hat === 'weeds') { for (let i = 0; i < 4; i++) head.add(M(box(.04, .22, .04), lam(hc), -.12 + i * .08, .3 - (i % 2) * .05, -.1 + (i % 2) * .12)); }
+  for (const s of [-1, 1]) {   // the character's right hand is on -X when it faces +Z
+    const arm = new THREE.Group();
+    arm.position.set(s * .29, .4, 0);
+    torso.add(arm);
+    arm.add(M(box(.13, .4, .14), lam(o.sleeve ?? bodyC), 0, -.17, 0), M(box(.11, .09, .12), lam(skin), 0, -.4, 0));
+    parts[s < 0 ? 'armR' : 'armL'] = arm;
+  }
+  if (o.weapon === 'bow') {
+    const b = new THREE.Group(), wood = lam(0x8a5a30);
+    const u = M(box(.035, .36, .035), wood, 0, .17, 0), l = M(box(.035, .36, .035), wood, 0, -.17, 0);
+    u.rotation.x = -.3; l.rotation.x = .3;
+    b.add(u, l, M(box(.008, .64, .008), lam(0xf1e8d3), 0, 0, -.055));
+    b.position.set(.31, .26, .3);
+    torso.add(b);
+    parts.armL.rotation.x = -1.25;
+  } else if (o.weapon && o.weapon !== 'none') parts.armR.add(makeWeapon(o.weapon, o));
+  if (o.shield) {
+    const sh = M(cyl(.24, .24, .05, 6), lam(o.shield), .1, -.28, .03);
+    sh.rotation.z = Math.PI / 2;
+    parts.armL.add(sh, M(ico(.06), lam(0xb9c2cc), .14, -.28, .03));
+  }
+  if (o.wings) { for (const s of [-1, 1]) { const wg = M(cone(.22, .46, 3), lam(o.wings), s * .22, .4, -.2); wg.rotation.set(.3, 0, -s * 1.1); wg.scale.z = .15; torso.add(wg); } }
+  if (o.hunch) torso.rotation.x = o.hunch;
+  g.scale.setScalar(o.scale || 1);
+  g.userData = { parts, height: 1.38 * (o.scale || 1), baseY: .34 };
+  return g;
+}
+function makeWolf(tint = 0x6b6f76, scale = 1) {
+  const g = new THREE.Group(), parts = {}, c = lam(tint), dk = lam(darken(tint, .68));
+  const torso = new THREE.Group();
+  torso.position.y = .3;
+  g.add(torso); parts.torso = torso;
+  torso.add(M(box(.3, .3, .72), c, 0, .17, 0));
+  const tail = M(box(.08, .08, .36), c, 0, .28, -.5);
+  tail.rotation.x = .6;
+  torso.add(tail);
+  const head = new THREE.Group();
+  head.position.set(0, .32, .44);
+  torso.add(head); parts.head = head;
+  head.add(M(box(.26, .24, .26), c), M(box(.13, .11, .18), dk, 0, -.05, .2), M(cone(.05, .13, 4), dk, -.09, .17, -.03), M(cone(.05, .13, 4), dk, .09, .17, -.03),
+    M(box(.04, .04, .02), glow(0xffd24a), -.07, .04, .131), M(box(.04, .04, .02), glow(0xffd24a), .07, .04, .131));
+  for (const [x, z] of [[-.1, .26], [.1, .26], [-.1, -.26], [.1, -.26]]) g.add(M(box(.09, .32, .09), dk, x, .16, z));
+  g.scale.setScalar(scale);
+  g.userData = { parts, height: .85 * scale, baseY: .3 };
+  return g;
+}
+function makeToad() {
+  const g = new THREE.Group(), parts = {}, torso = new THREE.Group();
+  torso.position.y = .05;
+  g.add(torso); parts.torso = torso;
+  const b = M(ico(.36), lam(0x5f8a3a), 0, .26, 0); b.scale.set(1.2, .72, 1.15);
+  const belly = M(ico(.26), lam(0xbfc98a), 0, .2, .16); belly.scale.set(1.1, .7, .9);
+  torso.add(b, belly);
+  for (const s of [-1, 1]) torso.add(M(ico(.09), lam(0xe0d04a), s * .16, .5, .18), M(box(.04, .05, .02), lam(0x1a1a1a), s * .16, .5, .265), M(box(.16, .12, .3), lam(0x4f7a30), s * .36, .08, -.02), M(ico(.07), lam(0x9a4a8a), s * .2, .44, -.14));
+  g.userData = { parts, height: .8, baseY: .05 };
+  return g;
+}
+function makeGolem() {
+  const g = new THREE.Group(), parts = {}, ice = lam(0xa9cfe0), dk = lam(0x7fa9c0);
+  g.add(M(box(.3, .5, .32), dk, -.24, .25, 0), M(box(.3, .5, .32), dk, .24, .25, 0));
+  const torso = new THREE.Group();
+  torso.position.y = .5;
+  g.add(torso); parts.torso = torso;
+  torso.add(M(box(.86, .72, .52), ice, 0, .4, 0), M(octa(.2), lam(0xd5eef7), -.36, .86, 0), M(octa(.16), lam(0xd5eef7), .38, .84, .05), M(octa(.1), glow(0x72d3e3), 0, .42, .27));
+  const head = new THREE.Group();
+  head.position.y = .76;
+  torso.add(head); parts.head = head;
+  head.add(M(box(.32, .26, .3), dk, 0, .13, 0), M(box(.06, .05, .02), glow(0x9fe9ff), -.08, .15, .155), M(box(.06, .05, .02), glow(0x9fe9ff), .08, .15, .155));
+  for (const s of [-1, 1]) { const arm = new THREE.Group(); arm.position.set(s * .58, .66, 0); torso.add(arm); arm.add(M(box(.28, .82, .3), ice, 0, -.36, 0)); parts[s < 0 ? 'armR' : 'armL'] = arm; }
+  g.userData = { parts, height: 1.75, baseY: .5 };
+  return g;
+}
+const ENEMY_MODELS = {
+  wolf: d => makeWolf(d.tint, d.scale || 1),
+  toad: () => makeToad(),
+  golem: () => makeGolem(),
+  bandit: () => makeHumanoid({ body: 0x5a4636, legs: 0x2f2a26, hat: 'hood', hatColor: 0x3a2f2a, weapon: 'dagger', belt: 0x8a6a2a }),
+  chief: () => makeHumanoid({ body: 0x7a2f2a, legs: 0x2f2a26, hat: 'helm', hatColor: 0x6f757c, weapon: 'sword', cape: 0x3a2022, scale: 1.15 }),
+  scarecrow: () => makeHumanoid({ body: 0x8a6a3a, skin: 0xd8c27a, sleeve: 0x6f5530, hat: 'straw', hatColor: 0xd4a93c, weapon: 'scythe', pole: true, glowEyes: 0xff7a2a }),
+  lurker: () => makeHumanoid({ body: 0x3f5f4a, legs: 0x2f4a3a, skin: 0x6f8f6a, hat: 'weeds', hatColor: 0x2f5a3a, weapon: 'none', hunch: .28, glowEyes: 0xd8f0a0, scale: 1.1 }),
+  witch: () => makeHumanoid({ body: 0x4a2f5a, legs: 0x2a1f33, skin: 0x9fbf8a, hat: 'wizard', hatColor: 0x2f1f3a, weapon: 'staff', gem: 0x8ce36f, cape: 0x33203f, scale: 1.1 }),
+  imp: () => makeHumanoid({ body: 0xa8382e, legs: 0x7a2a22, skin: 0xc04a3a, hat: 'horns', hatColor: 0x2a1a1a, weapon: 'none', wings: 0x5a1f1a, glowEyes: 0xffd24a, scale: .72 }),
+  ashguard: () => makeHumanoid({ body: 0x4a4046, legs: 0x332c31, skin: 0x5a4c52, hat: 'helm', hatColor: 0x2f282c, weapon: 'sword', shield: 0x2a2226, glowEyes: 0xff7a2a, ember: 0xff7a2a, scale: 1.15 }),
+  king: () => makeHumanoid({ body: 0x4a343a, legs: 0x33262b, skin: 0x5a4444, hat: 'crown', hatColor: 0xffb03a, weapon: 'greatsword', cape: 0x6a2216, spikes: 0x1a1417, glowEyes: 0xffc24a, ember: 0xff7a2a, scale: 1.75 }),
+};
+function makeEnemyModel(id) { const d = ENEMIES[id]; return ENEMY_MODELS[d.model](d); }
+function makeHeroModel(def) { return makeHumanoid(def.model); }
+function ghostify(obj) {
+  const m = new THREE.MeshLambertMaterial({ color: 0x9fd8ff, emissive: 0x2a5a7a, transparent: true, opacity: .55 });
+  obj.traverse(c => { if (c.isMesh) { c.material = m; c.castShadow = false; } });
+  return obj;
+}
+
+// ---------- points of interest ----------
+function houseParts(x, z, ry, s, roof) {
+  return [P(box(.34, .26, .3), 0xe6d7b8, x, .13 * s, z, s, 0, ry), P(cone(.3, .22, 4), roof, x, .37 * s, z, s, 0, ry + Math.PI / 4), P(box(.08, .14, .02), 0x5a4030, x + Math.sin(ry) * .155 * s, .07 * s, z + Math.cos(ry) * .155 * s, s, 0, ry)];
+}
+const POI_BUILDERS = {
+  town(poi) {
+    const g = new THREE.Group(), out = poi.townId === 'outpost', roof = out ? 0xb5482f : 0xc79a32;
+    const parts = [...houseParts(-.36, .12, .4, 1, roof), ...houseParts(.3, .3, -.5, .9, roof), ...houseParts(.02, -.38, .1, 1.1, roof)];
+    if (out) {
+      for (let i = 0; i < 12; i++) { if (i === 3 || i === 4) continue; const a = i / 12 * TAU; parts.push(P(cone(.05, .34, 4), 0x6b4a2f, Math.cos(a) * .82, .17, Math.sin(a) * .82)); }
+      parts.push(P(cyl(.11, .13, .62, 6), 0x9a8f80, .5, .31, -.3), P(cone(.16, .2, 6), roof, .5, .72, -.3), P(cyl(.012, .012, .5, 4), 0x3b3028, .5, 1.05, -.3), P(box(.2, .12, .01), 0xe08a4a, .6, 1.2, -.3));
+      g.add(SM(parts));
+    } else {
+      parts.push(P(cyl(.13, .19, .7, 6), 0xe9e1cf, .52, .35, -.34), P(cone(.19, .2, 6), 0x8a5a30, .52, .8, -.34), P(haystackGeo(), 0xd4a93c, -.55, 0, -.3));
+      g.add(SM(parts));
+      const blades = new THREE.Group();
+      for (let i = 0; i < 4; i++) { const b = M(box(.07, .46, .012), lam(0xf1e8d3), 0, .25, 0); const piv = new THREE.Group(); piv.rotation.z = i * Math.PI / 2; piv.add(b); blades.add(piv); }
+      blades.position.set(.52, .62, -.15);
+      g.add(blades);
+      g.userData.update = (t, dt) => { blades.rotation.z += dt * .9; };
+    }
+    return g;
+  },
+  camp() {
+    const g = new THREE.Group(), parts = [P(cone(.3, .42, 4), 0x9a7b4f, -.34, .21, -.2, 1, 0, .6, 0), P(cyl(.035, .035, .34, 5), 0x5a4030, .1, .04, .12, 1, 0, .4, Math.PI / 2), P(cyl(.035, .035, .34, 5), 0x5a4030, .1, .04, .12, 1, 0, -.7, Math.PI / 2)];
+    for (let i = 0; i < 6; i++) parts.push(P(dode(.05), 0x8a8f96, .1 + Math.cos(i * 1.05) * .2, .03, .12 + Math.sin(i * 1.05) * .2));
+    g.add(SM(parts));
+    const f1 = M(cone(.1, .3, 5), glow(0xff7a2a), .1, .2, .12), f2 = M(cone(.055, .18, 5), glow(0xffd24a), .1, .16, .12);
+    f1.castShadow = f2.castShadow = false;
+    g.add(f1, f2);
+    g.userData.update = t => { const s = 1 + Math.sin(t * 9) * .12 + Math.sin(t * 13.7) * .08; f1.scale.set(1, s, 1); f2.scale.set(1, 2 - s, 1); };
+    return g;
+  },
+  chest() {
+    const g = new THREE.Group();
+    g.add(SM([P(box(.34, .2, .22), 0x7a4f2a, 0, .1, 0), P(box(.36, .04, .24), 0xe6ad42, 0, .19, 0), P(box(.05, .2, .23), 0xe6ad42, -.11, .1, 0), P(box(.05, .2, .23), 0xe6ad42, .11, .1, 0)]));
+    const lid = new THREE.Group();
+    lid.position.set(0, .2, -.11);
+    lid.add(M(box(.36, .09, .24), lam(0x8a5a30), 0, .045, .12), M(box(.06, .07, .02), lam(0xe6ad42), 0, .01, .245));
+    g.add(lid);
+    g.userData.onDone = () => { lid.rotation.x = -1.1; };
+    return g;
+  },
+  shrine() {
+    const g = new THREE.Group();
+    g.add(SM([P(cyl(.3, .36, .1, 6), 0x8f959c, 0, .05, 0), P(cyl(.08, .14, .72, 4), 0xa6acb3, 0, .46, 0, 1, 0, Math.PI / 4, 0), P(dode(.07), 0x8f959c, .3, .06, .2), P(dode(.06), 0x8f959c, -.28, .05, -.18)]));
+    const cr = M(octa(.12), glow(0x72d3e3), 0, 1.02, 0);
+    cr.castShadow = false;
+    g.add(cr);
+    g.userData.update = t => { cr.rotation.y = t * 1.4; cr.position.y = 1.02 + Math.sin(t * 2) * .05; };
+    g.userData.onDone = () => { cr.visible = false; };
+    return g;
+  },
+  hermit() {
+    const g = new THREE.Group(), parts = [P(cyl(.16, .26, .95, 6), 0x5a4030, 0, .47, -.15), P(ico(.62), 0x2f7a3a, 0, 1.38, -.15), P(ico(.4), 0x3f8a4a, .45, 1.1, 0), P(ico(.36), 0x26682f, -.42, 1.15, -.3), P(cyl(.03, .08, .5, 4), 0x5a4030, .22, .2, -.02, 1, 0, 0, -.9)];
+    const stones = [];
+    for (let i = 0; i < 5; i++) { const a = i / 5 * TAU + .4; parts.push(P(box(.09, .22, .06), 0x8f959c, Math.cos(a) * .62, .11, Math.sin(a) * .62, 1, 0, -a, .08)); const r = M(box(.05, .05, .01), glow(0x8ce36f), Math.cos(a) * .59, .14, Math.sin(a) * .59); r.castShadow = false; stones.push(r); }
+    g.add(SM(parts), ...stones);
+    const h = makeHumanoid({ body: 0x4f6b3a, legs: 0x3b3028, skin: 0xcfa07a, hat: 'hood', hatColor: 0x3f5a30, weapon: 'staff', gem: 0x8ce36f, scale: .5 });
+    h.position.set(.2, 0, .35);
+    g.add(h);
+    g.userData.update = t => { stones.forEach((s, i) => s.visible = Math.sin(t * 2 + i * 1.3) > -.4); };
+    return g;
+  },
+  witch() {
+    const g = new THREE.Group(), parts = [P(box(.44, .32, .38), 0x4a3a35, -.1, .6, -.1, 1, 0, .2, 0), P(cone(.38, .44, 4), 0x2f3f3a, -.1, .98, -.1, 1, 0, .2 + Math.PI / 4, .12), P(cyl(.13, .09, .13, 6), 0x1f1f22, .42, .07, .25), P(box(.1, .16, .02), 0xffc24a, -.02, .58, .09, 1, 0, .2, 0)];
+    for (const [x, z] of [[-.28, .06], [.1, .0], [-.3, -.26], [.06, -.3]]) parts.push(P(cyl(.025, .03, .46, 4), 0x3b3028, x, .23, z));
+    g.add(SM(parts));
+    const brew = M(cyl(.11, .11, .02, 6), glow(0x8ce36f), .42, .14, .25);
+    brew.castShadow = false;
+    const w = makeEnemyModel('witch');
+    w.scale.setScalar(.5); w.position.set(.5, 0, -.1); w.rotation.y = -.6;
+    g.add(brew, w);
+    g.userData.update = t => { brew.scale.setScalar(1 + Math.sin(t * 5) * .08); };
+    return g;
+  },
+  tower() {
+    const g = new THREE.Group(), parts = [P(cyl(.3, .37, 1.25, 6), 0x9aa5b0, -.1, .62, -.1), P(cyl(.36, .33, .1, 6), 0x7f8a96, -.1, 1.28, -.1), P(octa(.2), 0x9fd8ea, .3, .22, .2, [.6, 1.6, .6]), P(octa(.14), 0xbfe6f2, -.5, .16, .25, [.6, 1.5, .6], 0, 0, .3), P(box(.12, .22, .02), 0x2a3440, -.1, .2, .255)];
+    for (let i = 0; i < 6; i++) { if (i === 1 || i === 4) continue; const a = i / 6 * TAU; parts.push(P(box(.13, .16, .1), 0x9aa5b0, -.1 + Math.cos(a) * .29, 1.4, -.1 + Math.sin(a) * .29, 1, 0, -a + Math.PI / 2, 0)); }
+    g.add(SM(parts));
+    const gh = ghostify(makeHumanoid({ hat: 'helm', weapon: 'sword', cape: 0x888888, scale: .55 }));
+    gh.position.set(.42, .1, -.2); gh.rotation.y = .5;
+    g.add(gh);
+    g.userData.update = t => { gh.position.y = .12 + Math.sin(t * 1.6) * .06; };
+    return g;
+  },
+  gate(poi) {
+    const g = new THREE.Group();
+    g.add(SM([P(box(.26, 1.35, .3), 0x1f1b1f, -.5, .67, 0), P(box(.26, 1.35, .3), 0x1f1b1f, .5, .67, 0), P(box(1.34, .24, .34), 0x2a2226, 0, 1.46, 0), P(cone(.12, .3, 4), 0x1f1b1f, -.5, 1.72, 0), P(cone(.12, .3, 4), 0x1f1b1f, .5, 1.72, 0)]));
+    const door = new THREE.Mesh(box(.76, 1.32, .08), new THREE.MeshBasicMaterial({ color: 0xff6a2a, transparent: true, opacity: .7 }));
+    door.position.set(0, .66, 0);
+    const sockets = ['roots', 'waters', 'winds'].map((k, i) => { const s = new THREE.Mesh(octa(.085), new THREE.MeshBasicMaterial({ color: 0x3a3236 })); s.position.set(-.3 + i * .3, 1.46, .18); s.userData.seal = k; return s; });
+    g.add(door, ...sockets);
+    g.rotation.y = poi.facing || 0;
+    g.userData.update = t => { door.material.opacity = .55 + Math.sin(t * 3) * .15; };
+    g.userData.onDone = () => { door.visible = false; };
+    g.userData.sockets = sockets;
+    return g;
+  },
+  boss() {
+    const g = new THREE.Group(), parts = [P(cyl(.36, .5, 1.5, 6), 0x2a2226, -.2, .75, -.25), P(cyl(.5, .4, .12, 6), 0x1f1b1f, -.2, 1.56, -.25), P(cone(.14, .5, 4), 0x1f1b1f, .5, .25, -.5, 1, .2, 0, -.3), P(cone(.1, .36, 4), 0x1f1b1f, -.72, .18, .2, 1, 0, 0, .3), P(box(.14, .3, .02), 0xff7a2a, -.2, .3, .2)];
+    for (let i = 0; i < 6; i += 2) { const a = i / 6 * TAU; parts.push(P(box(.1, .22, .1), 0x1f1b1f, -.2 + Math.cos(a) * .4, 1.7, -.25 + Math.sin(a) * .4)); }
+    g.add(SM(parts));
+    const fire = M(ico(.2), glow(0xff5a1a), -.2, 1.82, -.25);
+    fire.castShadow = false;
+    const k = makeEnemyModel('king');
+    k.scale.setScalar(.6); k.position.set(.36, 0, .28); k.rotation.y = .5;
+    g.add(fire, k);
+    g.userData.update = t => { fire.scale.setScalar(.8 + Math.sin(t * 4) * .15 + Math.sin(t * 9.1) * .08); fire.rotation.y = t; };
+    g.userData.onDone = () => { k.visible = false; fire.material = glow(0xfff0c0); };
+    return g;
+  },
+  courier() {
+    const g = new THREE.Group();
+    g.add(SM([P(cyl(.2, .2, .05, 8), 0x6b4a2f, .4, .2, -.2, 1, 1.2, .4, 0), P(box(.2, .14, .1), 0x8a5a30, -.3, .07, .22, 1, 0, .5, 0), P(dode(.12), 0x8a8f96, .1, .06, -.42)]));
+    const h = makeHumanoid({ body: 0xb5482f, legs: 0x3b3028, hat: 'none', weapon: 'none', scale: .5 });
+    h.rotation.x = -.9; h.position.set(0, .12, .1);
+    g.add(h);
+    return g;
+  },
+  mill() {
+    const g = new THREE.Group();
+    g.add(SM([P(cyl(.2, .3, .95, 6), 0xbfb6a2, 0, .47, 0), P(cone(.28, .3, 6), 0x5a4030, 0, 1.1, 0), P(box(.14, .24, .02), 0x2a2226, 0, .12, .29), P(box(.08, .6, .014), 0x9a8f80, 0, .86, .3, 1, 0, 0, .5), P(box(.08, .34, .014), 0x9a8f80, .2, .7, .3, 1, 0, 0, 2.2), P(box(.08, .5, .014), 0x9a8f80, -.2, .62, .3, 1, 0, 0, -1.2), P(haystackGeo(), 0xb89a3c, .5, 0, -.3)]));
+    return g;
+  },
+  wisps() {
+    const g = new THREE.Group(), ws = [0, 1, 2].map(() => { const w = M(ico(.07), glow(0x9ff0d0)); w.castShadow = false; return w; });
+    g.add(SM([P(cyl(.04, .07, .5, 5), 0x4f413a, -.3, .25, -.2, 1, 0, 0, .2), P(dode(.1), 0x6f7a70, .3, .05, .3)]), ...ws);
+    g.userData.update = t => ws.forEach((w, i) => w.position.set(Math.cos(t * .9 + i * 2.1) * .42, .5 + Math.sin(t * 1.7 + i) * .14, Math.sin(t * .9 + i * 2.1) * .42));
+    return g;
+  },
+  enemy(poi) {
+    const g = new THREE.Group(), n = poi.group.length;
+    const order = [...poi.group].sort((a, b) => ENEMIES[b].xp - ENEMIES[a].xp);
+    order.forEach((id, i) => { const m = makeEnemyModel(id); m.scale.multiplyScalar(.52); const a = i / n * TAU + .6, r = n > 1 ? .3 : 0; m.position.set(Math.cos(a) * r, 0, Math.sin(a) * r); m.rotation.y = a + 1.2; g.add(m); });
+    g.userData.update = t => g.children.forEach((m, i) => { const p = m.userData.parts; if (p && p.torso) p.torso.position.y = m.userData.baseY + Math.sin(t * 2.4 + i * 1.7) * .025; });
+    return g;
+  },
+};
+function haystackGeo() { const g = new THREE.CylinderGeometry(.16, .24, .26, 7); g.translate(0, .13, 0); return g; }
+const MARKER_COLORS = { quest: 0xffc84a, boss: 0xff5a2a, enemy: 0xe5583c, service: 0x72d3e3, event: 0xf1e8d3 };
+// ===== world: map generation, scene, fog of war, pathfinding, camera =====
+let MAP = null, scene = null, camera = null, renderer = null, hemi, sun, tileMesh, waterMesh, reachMesh, pathMesh, hoverMesh, partyObj;
+let decorBatches = {}, revealAnims = [];
+const camRig = { target: new THREE.Vector3(), goal: new THREE.Vector3(), yaw: 0, dist: 21, goalDist: 21, pitch: .93, orbit: false };
+const FOG_TILE = new THREE.Color(0x222c39), FLAT_Y = -.25;
+const PHASE_NAMES = ['Утро', 'День', 'День', 'Вечер', 'Ночь', 'Ночь'];
+const LIGHTING = [
+  { sky: 0xbfe3f0, sun: 0xfff1d6, si: 2.5, hi: 1.6, hs: 0xdcefff },
+  { sky: 0x9fd4ee, sun: 0xffffff, si: 2.8, hi: 1.75, hs: 0xdcefff },
+  { sky: 0x9fd4ee, sun: 0xffffff, si: 2.8, hi: 1.75, hs: 0xdcefff },
+  { sky: 0xf0b27a, sun: 0xffb070, si: 2.2, hi: 1.3, hs: 0xffd9b0 },
+  { sky: 0x24365c, sun: 0x9fbcff, si: 1.7, hi: 1.25, hs: 0x8fa8e6 },
+  { sky: 0x1f3054, sun: 0x9fbcff, si: 1.6, hi: 1.2, hs: 0x8fa8e6 },
+];
+
+function generateMap(seed) {
+  const W = 24, H = 17, R = mulberry32(seed ^ 0x9e3779b9);
+  const SEEDS = { forest: [.17, .55], plains: [.43, .76], swamp: [.42, .24], frost: [.73, .24], ash: [.80, .72] };
+  const hexes = [], byKey = new Map(), pois = [];
+  const nb = h => { const o = []; for (const d of HEX_DIRS) { const n = byKey.get(hkey(h.q + d[0], h.r + d[1])); if (n) o.push(n); } return o; };
+  const duv = (h, u, v) => Math.hypot((h.u - u) * 1.35, h.v - v);
+
+  for (let row = 0; row < H; row++) for (let col = 0; col < W; col++) {
+    const q = col - Math.floor(row / 2), r = row, u = col / (W - 1), v = row / (H - 1);
+    const wu = u + (vnoise(u * 5, v * 5, seed) - .5) * .18, wv = v + (vnoise(u * 5 + 9, v * 5 + 4, seed) - .5) * .22;
+    let biome = 'forest', best = 1e9;
+    for (const k in SEEDS) { const d = Math.hypot((wu - SEEDS[k][0]) * 1.35, wv - SEEDS[k][1]); if (d < best) { best = d; biome = k; } }
+    const edge = Math.hypot((u - .5) / .5, (v - .5) / .5) + (vnoise(u * 6, v * 6, seed + 7) - .5) * .34;
+    let terrain = 'land';
+    if (edge > .97 || col === 0 || row === 0 || col === W - 1 || row === H - 1) terrain = 'water';
+    else if (biome === 'swamp' && vnoise(u * 11, v * 11, seed + 3) > .7) terrain = 'water';
+    else if (biome === 'plains' && vnoise(u * 9, v * 9, seed + 5) > .8) terrain = 'water';
+    else {
+      const m = vnoise(u * 8, v * 8, seed + 11), th = { frost: .64, ash: .72, forest: .8, plains: .88, swamp: 2 }[biome];
+      if (m > th) terrain = 'mountain';
+    }
+    const h = { i: hexes.length, q, r, col, row, u, v, x: SQ3 * (q + r / 2), z: 1.5 * r, biome, terrain, wall: false, poi: null, decor: [], seen: false, h: 0, curY: FLAT_Y };
+    hexes.push(h); byKey.set(hkey(q, r), h);
+  }
+  // the Ash Waste is ringed by an impassable wall with a single gate
+  for (const h of hexes) if (h.biome !== 'ash' && nb(h).some(n => n.biome === 'ash')) { h.wall = true; if (h.terrain === 'land') h.terrain = 'mountain'; }
+  let gate = null, gs = 1e9;
+  for (const h of hexes) {
+    if (!h.wall || h.col < 2 || h.row < 2 || h.col > W - 3 || h.row > H - 3) continue;
+    const ns = nb(h);
+    if (ns.some(n => n.biome === 'ash') && ns.some(n => n.biome !== 'ash' && !n.wall)) { const d = duv(h, .52, .66); if (d < gs) { gs = d; gate = h; } }
+  }
+  gate.wall = false; gate.terrain = 'land'; gate.biome = 'ash';
+  const outside = nb(gate).filter(n => n.biome !== 'ash' && !n.wall).sort((a, b) => duv(a, .45, .7) - duv(b, .45, .7))[0];
+  gate.poi = { type: 'gate', hex: gate, done: false, facing: Math.atan2(outside.x - gate.x, outside.z - gate.z) };
+  pois.push(gate.poi);
+
+  function place(type, biome, score, extra) {
+    for (let pass = 0; pass < 3; pass++) {
+      let best = null, bs = -1e9;
+      for (const h of hexes) {
+        if (h.biome !== biome || h.wall || h.poi || h === outside) continue;
+        if (pass < 2 && h.terrain !== 'land') continue;
+        if (h.col < 1 || h.row < 1 || h.col > W - 2 || h.row > H - 2) continue;
+        const minD = pass === 0 ? 2 : 1;
+        if (pois.some(p => hexDist(h, p.hex) < minD)) continue;
+        const s = score(h) + R() * .8;
+        if (s > bs) { bs = s; best = h; }
+      }
+      if (best) { best.terrain = 'land'; const poi = Object.assign({ type, hex: best, done: false }, extra); best.poi = poi; pois.push(poi); return poi; }
+    }
+    return null;
+  }
+  const enemies = (biome, n, score) => { for (let i = 0; i < n; i++) place('enemy', biome, score, { group: pick(BIOMES[biome].groups, R) }); };
+  const start = place('town', 'forest', h => -duv(h, .12, .55) * 40, { townId: 'outpost' });
+  for (const n of nb(start.hex)) if (n.terrain === 'mountain' && !n.wall) n.terrain = 'land';
+  const farStart = h => hexDist(h, start.hex) < 3 ? -100 : R() * 4;
+  place('hermit', 'forest', h => Math.min(hexDist(h, start.hex), 7) * 2 - duv(h, .2, .22) * 8);
+  place('camp', 'forest', h => -Math.abs(hexDist(h, start.hex) - 4) * 2);
+  place('chest', 'forest', farStart);
+  enemies('forest', 3, farStart);
+  place('town', 'plains', h => -duv(h, .43, .78) * 30, { townId: 'village' });
+  place('courier', 'plains', h => -duv(h, .33, .62) * 12);
+  place('mill', 'plains', h => -duv(h, .54, .86) * 12);
+  place('shrine', 'plains', () => R() * 4);
+  place('chest', 'plains', () => R() * 4);
+  enemies('plains', 3, () => R() * 4);
+  place('witch', 'swamp', h => -duv(h, .42, .14) * 20);
+  place('wisps', 'swamp', h => -duv(h, .36, .4) * 12);
+  place('chest', 'swamp', () => R() * 4);
+  place('shrine', 'swamp', () => R() * 4);
+  enemies('swamp', 3, () => R() * 4);
+  place('tower', 'frost', h => -duv(h, .82, .16) * 20);
+  place('camp', 'frost', h => -duv(h, .62, .32) * 12);
+  place('shrine', 'frost', () => R() * 4);
+  place('chest', 'frost', () => R() * 4);
+  enemies('frost', 3, () => R() * 4);
+  place('boss', 'ash', h => hexDist(h, gate) * 3);
+  place('camp', 'ash', h => -Math.abs(hexDist(h, gate) - 2) * 3);
+  enemies('ash', 3, h => hexDist(h, gate) < 2 ? -100 : R() * 4);
+
+  // guarantee every site is reachable: cut passes through mountains, lay fords across water
+  function carve(from, targets, allowed) {
+    const dist = new Map([[from, 0]]), prev = new Map(), open = [from];
+    while (open.length) {
+      open.sort((a, b) => dist.get(a) - dist.get(b));
+      const h = open.shift();
+      for (const n of nb(h)) {
+        if (!allowed(n)) continue;
+        const nd = dist.get(h) + (n.terrain === 'land' ? 1 : n.terrain === 'mountain' ? 6 : 25);
+        if (nd < (dist.get(n) ?? 1e9)) { dist.set(n, nd); prev.set(n, h); open.push(n); }
+      }
+    }
+    for (const t of targets) { let h = t; while (h && h !== from) { h.terrain = 'land'; h = prev.get(h); } }
+  }
+  const inner = h => h.col > 0 && h.row > 0 && h.col < W - 1 && h.row < H - 1;
+  carve(start.hex, pois.filter(p => p.hex.biome !== 'ash').map(p => p.hex).concat([gate]), h => inner(h) && ((h.biome !== 'ash' && !h.wall) || h === gate));
+  carve(gate, pois.filter(p => p.hex.biome === 'ash').map(p => p.hex), h => inner(h) && h.biome === 'ash');
+
+  // heights, colours, scenery
+  const weighted = list => { let t = 0; list.forEach(e => t += e[1]); let x = R() * t; for (const e of list) { x -= e[1]; if (x <= 0) return e[0]; } return list[0][0]; };
+  const gray = v => { const g = Math.round(clamp(v, 0, 1) * 255); return g << 16 | g << 8 | g; };
+  for (const h of hexes) {
+    const B = BIOMES[h.biome], n = vnoise(h.col * .33, h.row * .33, seed + 21);
+    if (h.terrain === 'water') { h.h = -.6; h.colorHex = [0x2b6e8e, 0x2f7696, 0x286684][Math.floor(R() * 3)]; continue; }
+    h.h = Math.round(lerp(B.h[0], B.h[1], n) * 10) / 10 + (h.terrain === 'mountain' ? .15 : 0);
+    h.colorHex = h.terrain === 'mountain' ? { ash: 0x4a3c3e, frost: 0xb9c4cd, forest: 0x6f8a5a, plains: 0xa3a46a, swamp: 0x5a6f5c }[h.biome] : B.colors[Math.floor(R() * 3)];
+    if (h.terrain === 'mountain') {
+      h.decor.push({ type: 'mountain', dx: 0, dz: 0, rot: R() * TAU, s: .74 + R() * .22, tint: { ash: 0x6a4a44, frost: 0xffffff, forest: 0xc0c8b8, plains: 0xd8cfb0, swamp: 0xa8b4a8 }[h.biome] });
+      continue;
+    }
+    const cnt = h.poi ? (R() < .6 ? 1 : 0) : B.count[0] + Math.floor(R() * (B.count[1] - B.count[0] + 1));
+    for (let k = 0; k < cnt; k++) {
+      const type = weighted(B.decor), a = R() * TAU, rad = h.poi ? .68 + R() * .08 : .3 + R() * .4;
+      if (h.poi && (type === 'lava' || type === 'oak')) continue;
+      h.decor.push({ type, dx: Math.cos(a) * rad, dz: Math.sin(a) * rad, rot: R() * TAU, s: .68 + R() * .4, tint: type === 'lava' ? 0xffffff : gray(.8 + R() * .2) });
+    }
+  }
+  return { W, H, hexes, byKey, pois, nb, start: start.hex, gate };
+}
+
+const _m4 = new THREE.Matrix4(), _v3 = new THREE.Vector3(), _q4 = new THREE.Quaternion(), _s3 = new THREE.Vector3(), _col = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0);
+
+function buildWorld(map) {
+  if (scene) disposeObj(scene);
+  MAP = map; decorBatches = {}; revealAnims = [];
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(LIGHTING[0].sky);
+  scene.fog = new THREE.Fog(LIGHTING[0].sky, 46, 115);
+  hemi = new THREE.HemisphereLight(0xdcefff, 0x5a4a3a, 1.6);
+  sun = new THREE.DirectionalLight(0xfff1d6, 2.5);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 100 });
+  sun.shadow.bias = -.0006; sun.shadow.normalBias = .04;
+  scene.add(hemi, sun, sun.target);
+
+  // hex tiles: one instanced prism, darker sides via vertex colours
+  const tg = new THREE.CylinderGeometry(.985, .985, 2, 6).toNonIndexed();
+  tg.translate(0, -1, 0);
+  tg.computeVertexNormals();
+  const cnt = tg.attributes.position.count, tc = new Float32Array(cnt * 3);
+  for (let i = 0; i < cnt; i++) { const v = tg.attributes.normal.getY(i) > .5 ? 1 : .6; tc[i * 3] = tc[i * 3 + 1] = tc[i * 3 + 2] = v; }
+  tg.setAttribute('color', new THREE.BufferAttribute(tc, 3));
+  tileMesh = new THREE.InstancedMesh(tg, new THREE.MeshLambertMaterial({ vertexColors: true }), map.hexes.length);
+  tileMesh.castShadow = tileMesh.receiveShadow = true;
+  tileMesh.frustumCulled = false;
+  for (const h of map.hexes) {
+    h.color = new THREE.Color(h.colorHex);
+    tileMesh.setMatrixAt(h.i, _m4.makeTranslation(h.x, FLAT_Y, h.z));
+    tileMesh.setColorAt(h.i, FOG_TILE);
+  }
+  scene.add(tileMesh);
+
+  // scenery batches, hidden (scale 0) until their hex is revealed
+  const counts = {};
+  for (const h of map.hexes) for (const d of h.decor) counts[d.type] = (counts[d.type] || 0) + 1;
+  for (const type in counts) {
+    const mesh = new THREE.InstancedMesh(propGeo(type), type === 'lava' ? new THREE.MeshBasicMaterial({ color: 0xff7a2a }) : getPropMat(), counts[type]);
+    mesh.castShadow = type !== 'lava'; mesh.receiveShadow = type !== 'lava'; mesh.frustumCulled = false;
+    decorBatches[type] = { mesh, n: 0 };
+    scene.add(mesh);
+  }
+  const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  for (const h of map.hexes) for (const d of h.decor) {
+    const b = decorBatches[d.type];
+    d.mesh = b.mesh; d.idx = b.n++;
+    d.mesh.setMatrixAt(d.idx, zero);
+    d.mesh.setColorAt(d.idx, _col.setHex(d.tint));
+  }
+
+  // points of interest with a floating marker
+  for (const poi of map.pois) {
+    const obj = POI_BUILDERS[poi.type](poi), h = poi.hex;
+    obj.position.set(h.x, FLAT_Y, h.z);
+    obj.visible = false;
+    obj.traverse(c => { if (c.isMesh && c.material.isMeshLambertMaterial) c.receiveShadow = true; });
+    const top = new THREE.Box3().setFromObject(obj).max.y - FLAT_Y;
+    const marker = new THREE.Mesh(octa(.12), glow(MARKER_COLORS[POI_INFO[poi.type].cat]));
+    marker.scale.set(1, 1.5, 1);
+    marker.userData.baseY = top + .42;
+    marker.visible = false;
+    poi.obj = obj; poi.marker = marker;
+    scene.add(obj, marker);
+  }
+
+  // water, overlays, party
+  waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshLambertMaterial({ color: 0x3f9fc4, transparent: true, opacity: .8 }));
+  waterMesh.rotation.x = -Math.PI / 2;
+  waterMesh.position.set(map.W * SQ3 / 2, -.33, map.H * .75);
+  waterMesh.receiveShadow = true;
+  scene.add(waterMesh);
+  const ring = new THREE.RingGeometry(.7, .8, 6, 1, Math.PI / 6);
+  ring.rotateX(-Math.PI / 2);
+  reachMesh = new THREE.InstancedMesh(ring, new THREE.MeshBasicMaterial({ transparent: true, opacity: .62, depthWrite: false }), map.hexes.length);
+  reachMesh.count = 0; reachMesh.frustumCulled = false; reachMesh.renderOrder = 2;
+  const dot = new THREE.CircleGeometry(.2, 6);
+  dot.rotateX(-Math.PI / 2);
+  pathMesh = new THREE.InstancedMesh(dot, new THREE.MeshBasicMaterial({ color: 0xfff3c8, transparent: true, opacity: .95, depthWrite: false }), 32);
+  pathMesh.count = 0; pathMesh.frustumCulled = false; pathMesh.renderOrder = 3;
+  const hring = new THREE.RingGeometry(.82, .97, 6, 1, Math.PI / 6);
+  hring.rotateX(-Math.PI / 2);
+  hoverMesh = new THREE.Mesh(hring, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .9, depthWrite: false }));
+  hoverMesh.visible = false; hoverMesh.renderOrder = 3;
+  scene.add(reachMesh, pathMesh, hoverMesh);
+
+  partyObj = new THREE.Group();
+  HERO_DEFS.forEach((d, i) => { const m = makeHeroModel(d); m.scale.setScalar(.58); m.position.set([-.29, .3, 0][i], 0, [.17, .13, -.3][i]); partyObj.add(m); });
+  const pring = new THREE.Mesh(new THREE.RingGeometry(.66, .78, 6, 1, Math.PI / 6), new THREE.MeshBasicMaterial({ color: 0xffc84a, transparent: true, opacity: .95, depthWrite: false }));
+  pring.rotation.x = -Math.PI / 2; pring.position.y = .05; pring.renderOrder = 3;
+  const pole = M(cyl(.014, .014, 1.9, 4), lam(0x3b3028), 0, .95, 0), flag = M(box(.34, .2, .012), glow(0xffc84a), .18, 1.78, 0);
+  pole.castShadow = flag.castShadow = false;
+  partyObj.add(pring, pole, flag);
+  partyObj.userData.flag = flag;
+  scene.add(partyObj);
+  placeParty(map.start);
+  camRig.goal.set(map.start.x, 0, map.start.z);
+  camRig.target.copy(camRig.goal);
+}
+
+function placeParty(h) { partyObj.position.set(h.x, Math.max(h.curY, h.seen ? h.h : FLAT_Y), h.z); }
+
+function applyHex(h, k) {
+  const e = k <= 0 ? 0 : easeOutBack(Math.min(1, k));
+  h.curY = lerp(FLAT_Y, h.h, e);
+  tileMesh.setMatrixAt(h.i, _m4.makeTranslation(h.x, h.curY, h.z));
+  tileMesh.setColorAt(h.i, _col.copy(FOG_TILE).lerp(h.color, clamp(k * 1.4, 0, 1)));
+  for (const d of h.decor) {
+    _m4.compose(_v3.set(h.x + d.dx, h.curY, h.z + d.dz), _q4.setFromAxisAngle(UP, d.rot), _s3.setScalar(Math.max(0, e) * d.s));
+    d.mesh.setMatrixAt(d.idx, _m4);
+    d.mesh.instanceMatrix.needsUpdate = true;
+  }
+  const p = h.poi;
+  if (p && p.obj) {
+    p.obj.visible = k > 0 && !p.hidden;
+    p.obj.position.y = h.curY;
+    p.obj.scale.setScalar(Math.max(.001, e));
+    p.marker.visible = k >= 1 && markerWanted(p);
+  }
+}
+function markerWanted(p) { return !p.done && !p.hidden; }
+function revealAround(center, radius) {
+  let n = 0;
+  for (const h of MAP.hexes) {
+    if (h.seen) continue;
+    const d = hexDist(h, center);
+    if (d <= radius) { h.seen = true; revealAnims.push({ h, t: -d * .07 }); n++; }
+  }
+  return n;
+}
+function refreshPoi(p) {
+  if (!p.obj) return;
+  if (p.done && p.obj.userData.onDone && !p.doneApplied) { p.doneApplied = true; p.obj.userData.onDone(); }
+  if (p.done && p.type === 'enemy' && !p.hidden) { p.hidden = true; const o = p.obj; tween(.35, k => o.scale.setScalar(Math.max(.001, 1 - k))).then(() => { o.visible = false; }); }
+  if (p.done && ['courier', 'wisps'].includes(p.type)) { p.hidden = true; p.obj.visible = false; }
+  p.marker.visible = p.hex.seen && markerWanted(p) && p.hex.curY === p.hex.h;
+  if (p.type === 'gate') p.obj.userData.sockets.forEach(s => s.material.color.set(G.seals[s.userData.seal] ? SEALS[s.userData.seal].color : '#3a3236'));
+}
+
+// which hexes the party can reach with its remaining steps
+function stopsAt(h) { const p = h.poi; return !!p && !p.done && p.type !== 'town' && p.type !== 'camp'; }
+function isBlocking(p) { return !!p && !p.done && (p.type === 'enemy' || p.type === 'gate' || p.type === 'boss'); }
+function computeReach(start, mp) {
+  const out = new Map([[start, { cost: 0, prev: null }]]), open = [start];
+  while (open.length) {
+    open.sort((a, b) => out.get(a).cost - out.get(b).cost);
+    const h = open.shift(), hc = out.get(h).cost;
+    if (h !== start && stopsAt(h)) continue;
+    for (const n of MAP.nb(h)) {
+      if (n.terrain !== 'land' || !n.seen) continue;
+      const c = hc + BIOMES[n.biome].cost;
+      if (c > mp) continue;
+      const cur = out.get(n);
+      if (!cur || c < cur.cost) { out.set(n, { cost: c, prev: h }); open.push(n); }
+    }
+  }
+  out.delete(start);
+  return out;
+}
+function pathTo(reach, h) { const p = []; let c = h; while (c && reach.has(c)) { p.unshift(c); c = reach.get(c).prev; } return p; }
+function showReach(reach) {
+  let i = 0;
+  if (reach) for (const [h] of reach) {
+    reachMesh.setMatrixAt(i, _m4.makeTranslation(h.x, h.h + .04, h.z));
+    const p = h.poi && !h.poi.done ? h.poi : null;
+    reachMesh.setColorAt(i, _col.set(p ? (isBlocking(p) ? 0xff6a4a : 0x8fe6f2) : (h.poi ? 0x8fe6f2 : 0xffe9a8)));
+    i++;
+  }
+  reachMesh.count = i;
+  reachMesh.instanceMatrix.needsUpdate = true;
+  if (reachMesh.instanceColor) reachMesh.instanceColor.needsUpdate = true;
+}
+function showPath(path) {
+  let i = 0;
+  if (path) for (const h of path.slice(0, 32)) pathMesh.setMatrixAt(i++, _m4.makeTranslation(h.x, h.h + .07, h.z));
+  pathMesh.count = i;
+  pathMesh.instanceMatrix.needsUpdate = true;
+}
+function showHover(h) {
+  hoverMesh.visible = !!h;
+  if (h) hoverMesh.position.set(h.x, (h.seen ? Math.max(h.h, -.33) : FLAT_Y) + .06, h.z);
+}
+
+async function animateMove(path, radius) {
+  for (const h of path) {
+    const from = partyObj.position.clone(), to = new THREE.Vector3(h.x, h.h, h.z);
+    partyObj.rotation.y = Math.atan2(to.x - from.x, to.z - from.z);
+    camRig.goal.set(h.x, 0, h.z);
+    await tween(.24, k => { partyObj.position.lerpVectors(from, to, k); partyObj.position.y += Math.sin(k * Math.PI) * .22; }, linear);
+    G.party.hex = h;
+    revealAround(h, radius());
+  }
+}
+
+function setLighting(phase, instant) {
+  const L = LIGHTING[phase], a = { sky: scene.background.clone(), sun: sun.color.clone(), si: sun.intensity, hi: hemi.intensity, hs: hemi.color.clone() };
+  const b = { sky: new THREE.Color(L.sky), sun: new THREE.Color(L.sun), hs: new THREE.Color(L.hs) };
+  const apply = k => {
+    scene.background.copy(a.sky).lerp(b.sky, k); scene.fog.color.copy(scene.background);
+    sun.color.copy(a.sun).lerp(b.sun, k); sun.intensity = lerp(a.si, L.si, k);
+    hemi.color.copy(a.hs).lerp(b.hs, k); hemi.intensity = lerp(a.hi, L.hi, k);
+  };
+  if (instant) apply(1); else tween(1.4, apply);
+}
+
+function updateWorld(dt, t) {
+  // fog-of-war reveal: tiles rise out of the slate board
+  if (revealAnims.length) {
+    for (let i = revealAnims.length - 1; i >= 0; i--) {
+      const a = revealAnims[i];
+      a.t += dt * TIME_SCALE;
+      const k = a.t / .55;
+      applyHex(a.h, k);
+      if (k >= 1) { applyHex(a.h, 1); a.h.curY = a.h.h; revealAnims.splice(i, 1); refreshPoi(a.h.poi || {}); }
+    }
+    tileMesh.instanceMatrix.needsUpdate = true;
+    tileMesh.instanceColor.needsUpdate = true;
+    if (!revealAnims.length) tileMesh.computeBoundingSphere();
+  }
+  for (const p of MAP.pois) {
+    if (!p.obj.visible) continue;
+    if (p.obj.userData.update) p.obj.userData.update(t, dt);
+    if (p.marker.visible) { p.marker.position.set(p.hex.x, p.hex.h + p.marker.userData.baseY + Math.sin(t * 2.2 + p.hex.i) * .08, p.hex.z); p.marker.rotation.y = t * 1.5; }
+  }
+  if (decorBatches.lava) decorBatches.lava.mesh.material.color.setHSL(.06, 1, .5 + Math.sin(t * 2.5) * .08);
+  partyObj.children.forEach((m, i) => { if (m.userData.parts) m.userData.parts.torso.position.y = m.userData.baseY + Math.sin(t * 2.6 + i * 2) * .02; });
+  partyObj.userData.flag.rotation.y = Math.sin(t * 3) * .25 - partyObj.rotation.y;
+  reachMesh.material.opacity = .55 + Math.sin(t * 3) * .15;
+  waterMesh.position.y = -.33 + Math.sin(t * .8) * .015;
+
+  // camera
+  if (camRig.orbit) camRig.yaw += dt * .05;
+  camRig.goal.x = clamp(camRig.goal.x, 0, MAP.W * SQ3); camRig.goal.z = clamp(camRig.goal.z, 0, MAP.H * 1.5);
+  const f = 1 - Math.pow(.002, dt);
+  camRig.target.lerp(camRig.goal, f);
+  camRig.dist = lerp(camRig.dist, camRig.goalDist, f);
+  const cp = Math.cos(camRig.pitch) * camRig.dist;
+  camera.position.set(camRig.target.x + Math.sin(camRig.yaw) * cp, Math.sin(camRig.pitch) * camRig.dist, camRig.target.z + Math.cos(camRig.yaw) * cp);
+  camera.lookAt(camRig.target.x, .4, camRig.target.z);
+  sun.position.set(camRig.target.x + 14, 26, camRig.target.z + 9);
+  sun.target.position.copy(camRig.target);
+}
+
+const _ray = new THREE.Raycaster(), _ndc = new THREE.Vector2();
+function hexAtScreen(cx, cy) {
+  const r = renderer.domElement.getBoundingClientRect();
+  _ndc.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+  _ray.setFromCamera(_ndc, camera);
+  const hit = _ray.intersectObject(tileMesh, false)[0];
+  return hit ? MAP.hexes[hit.instanceId] : null;
+}
+// ===== HUD, dialogue engine, skill checks =====
+const PIP = cls => `<i class="pip ${cls}"></i>`;
+const pipRow = (on, max, cls) => { let s = ''; for (let i = 0; i < max; i++) s += PIP(i < on ? cls : 'off'); return s; };
+
+function say(text) {
+  const log = $('#log'), d = el('div', 'logline', text);
+  log.appendChild(d);
+  while (log.children.length > 5) log.firstChild.remove();
+  setTimeout(() => { d.classList.add('gone'); setTimeout(() => d.remove(), 600); }, 7000);
+}
+let bannerTimer = 0;
+function banner(title, sub) {
+  const b = $('#banner');
+  b.innerHTML = `<b>${title}</b>${sub ? `<span>${sub}</span>` : ''}`;
+  b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => b.classList.remove('show'), 2600);
+}
+function showTip(x, y, html) {
+  const t = $('#tooltip');
+  if (!html) { t.hidden = true; return; }
+  t.innerHTML = html; t.hidden = false;
+  const w = t.offsetWidth, h = t.offsetHeight;
+  t.style.left = clamp(x + 16, 8, innerWidth - w - 8) + 'px';
+  t.style.top = clamp(y + 18, 8, innerHeight - h - 8) + 'px';
+}
+function objectiveText() {
+  const n = sealCount(), gateOpen = MAP.gate.poi.done;
+  if (gateOpen) return 'Погасший маяк ждёт в глубине Пустоши. Пепельный Король внутри.';
+  if (n >= 2) return n === 3 ? 'Все три печати собраны. Идите к Вратам Пепла.' : 'Двух печатей хватит для Врат Пепла. Третья отнимет у Короля ещё одну силу.';
+  return `Соберите печати Смотрителей: ${n} из 3. Врата Пепла откроются двум.`;
+}
+function refreshHUD() {
+  if (!G) return;
+  const P = G.party;
+  $('#party').innerHTML = P.heroes.map((h, i) => `
+    <div class="card" style="--tint:${h.def.tint}">
+      <div class="card-top"><b>${h.name}</b><span>${h.cls}</span></div>
+      <div class="bar"><i style="width:${h.hp / h.maxHp * 100}%"></i><em>${h.hp} / ${h.maxHp}</em></div>
+      <div class="card-row"><span class="pips" title="Фокус">${pipRow(h.focus, h.maxFocus, 'focus')}</span>
+        ${P.herbs > 0 && h.hp < h.maxHp ? `<button class="mini" data-use="herb" data-i="${i}">трава</button>` : ''}
+        ${P.tonics > 0 && h.focus < h.maxFocus ? `<button class="mini" data-use="tonic" data-i="${i}">тоник</button>` : ''}
+      </div>
+    </div>`).join('');
+  let dial = '';
+  for (let i = 0; i < 6; i++) dial += `<i class="seg ${i >= 4 ? 'night' : i === 3 ? 'dusk' : 'day'} ${i === G.phase ? 'now' : ''}"></i>`;
+  $('#dial').innerHTML = dial;
+  $('#daytext').textContent = `День ${G.day} · ${PHASE_NAMES[G.phase]}`;
+  $('#rot').innerHTML = pipRow(G.rot, 6, 'rot');
+  $('#rotnote').textContent = G.rot ? `враги +${G.rot * 10} %` : 'враги без усиления';
+  $('#seals').innerHTML = Object.entries(SEALS).map(([k, s]) => `<span class="seal ${G.seals[k] ? 'on' : ''}" style="--c:${s.color}" title="${s.name}: ${s.effect}"><i></i>${s.name.replace('Печать ', '')}</span>`).join('');
+  $('#gold').textContent = P.gold; $('#herbs').textContent = P.herbs; $('#tonics').textContent = P.tonics;
+  const need = XP_LEVELS[P.level] ?? null;
+  $('#level').textContent = `Уровень ${P.level}` + (need ? ` · опыт ${P.xp} / ${need}` : ' · предел');
+  $('#gear').textContent = `Оружие +${P.wpn * 2} · Броня +${P.arm}`;
+  $('#objective').textContent = objectiveText();
+  const max = G.movesMax || 0;
+  $('#movepips').innerHTML = pipRow(G.moves, max, 'hit');
+  $('#movetext').textContent = G.moves > 0 ? `Шагов осталось: ${G.moves}` : 'Шаги кончились';
+  $('#btn-rest').disabled = G.moved || G.busy;
+  $('#btn-end').disabled = G.busy;
+  $('#btn-end').classList.toggle('pulse', G.moves <= 0 && !G.busy);
+}
+function setScreen() {
+  const m = G ? G.mode : 'title';
+  document.body.dataset.mode = m;
+}
+
+// ---------- skill check: slots rolled against the best hero's stat, focus buys guaranteed slots ----------
+function bestHero(stat) { return G.party.heroes.filter(h => h.hp > 0).sort((a, b) => b.stats[stat] - a.stats[stat])[0]; }
+function runCheck(check, mount) {
+  return new Promise(resolve => {
+    const hero = bestHero(check.stat), p = hero.stats[check.stat] / 100;
+    let focus = 0;
+    const box = mount || $('#dlg-check');
+    box.hidden = false;
+    const draw = () => {
+      const ch = chanceAtLeast(check.slots - focus, check.need - focus, p);
+      box.innerHTML = `
+        <div class="chk-title">Проверка: ${STAT_NAMES[check.stat]}</div>
+        <div class="chk-sub">${hero.name} · ${hero.stats[check.stat]} % на слот · нужно ${check.need} из ${check.slots}</div>
+        <div class="pips big" id="chk-pips">${pipRow(focus, check.slots, 'focus').replace(/off/g, 'empty')}</div>
+        <div class="chk-row">
+          <span class="focusctl">Фокус <button class="mini" id="chk-minus" ${focus <= 0 ? 'disabled' : ''}>−</button><b>${focus}</b><button class="mini" id="chk-plus" ${focus >= Math.min(hero.focus, check.slots) ? 'disabled' : ''}>+</button><small>у героя ${hero.focus}</small></span>
+          <span class="chance">Шанс ${Math.round(ch * 100)} %</span>
+          <button class="btn" id="chk-roll">Бросить</button>
+        </div>`;
+      $('#chk-minus').onclick = () => { focus--; draw(); };
+      $('#chk-plus').onclick = () => { focus++; draw(); };
+      $('#chk-roll').onclick = roll;
+    };
+    const roll = async () => {
+      hero.focus -= focus;
+      refreshHUD();
+      box.querySelectorAll('button').forEach(b => b.disabled = true);
+      const pips = [...box.querySelectorAll('#chk-pips .pip')];
+      let succ = focus;
+      for (let i = focus; i < check.slots; i++) {
+        await sleep(190);
+        const ok = rng() < p;
+        if (ok) succ++;
+        pips[i].className = 'pip pop ' + (ok ? 'hit' : 'miss');
+      }
+      const ok = succ >= check.need;
+      box.querySelector('.chance').outerHTML = `<span class="chance ${ok ? 'good' : 'bad'}">${ok ? 'Успех' : 'Провал'}</span>`;
+      await sleep(850);
+      box.hidden = true; box.innerHTML = '';
+      resolve(ok);
+    };
+    draw();
+  });
+}
+
+// ---------- dialogue engine ----------
+function openDialog(def, ctx = {}) {
+  return new Promise(resolve => {
+    const box = $('#dialog'), textEl = $('#dlg-text'), listEl = $('#dlg-choices');
+    let nodeId = def.start, busy = false;
+    G.mode = 'dialog'; setScreen(); showTip(0, 0, null); showHover(null);
+    box.hidden = false;
+    box.style.setProperty('--tint', def.tint || '#e6ad42');
+    $('#dlg-speaker').textContent = def.speaker;
+    $('#dlg-role').textContent = def.role || '';
+    const val = (v, ...a) => typeof v === 'function' ? v(...a) : v;
+    const close = () => { box.hidden = true; G.mode = 'world'; setScreen(); refreshHUD(); resolve(ctx); };
+    const enter = (id, runFx = true) => {
+      const node = def.nodes[id];
+      nodeId = id;
+      if (runFx && node.fx) node.fx(ctx);
+      if (ctx.poi) refreshPoi(ctx.poi);
+      refreshHUD();
+      if (node.auto) return close();
+      render(node);
+    };
+    const render = node => {
+      textEl.textContent = val(node.text, ctx);
+      textEl.classList.remove('fade'); void textEl.offsetWidth; textEl.classList.add('fade');
+      listEl.hidden = false; listEl.innerHTML = '';
+      const choices = (val(node.choices, ctx) || [{ label: 'Дальше', end: true }]).filter(c => !c.if || c.if(ctx));
+      choices.forEach((c, i) => {
+        const cost = val(c.cost, ctx), fight = (c.to && c.to.fight) || null;
+        let tag = '';
+        if (c.check) { const h = bestHero(c.check.stat); tag = `<span class="tag chk">${STAT_NAMES[c.check.stat]} · ${c.check.need} из ${c.check.slots} · ${Math.round(chanceAtLeast(c.check.slots, c.check.need, h.stats[c.check.stat] / 100) * 100)} %</span>`; }
+        else if (cost) tag = `<span class="tag gold">${cost.gold} зол.</span>`;
+        else if (fight) tag = `<span class="tag fight">бой</span>`;
+        const b = el('button', 'choice', `<span>${val(c.label, ctx)}</span>${tag}`);
+        b.dataset.i = i;
+        if (cost && G.party.gold < cost.gold) b.disabled = true;
+        b.onclick = () => choose(c, cost);
+        listEl.appendChild(b);
+      });
+    };
+    const choose = async (c, cost) => {
+      if (busy) return;
+      busy = true;
+      if (cost) G.party.gold -= cost.gold;
+      let next = c.to;
+      if (c.check) { listEl.hidden = true; const ok = await runCheck(c.check); next = ok ? c.ok : c.fail; }
+      if (c.fx) c.fx(ctx);
+      refreshHUD();
+      if (next && typeof next === 'object') {
+        box.hidden = true;
+        const res = await startBattle(Object.assign({ biome: (ctx.poi ? ctx.poi.hex : G.party.hex).biome }, next.fight));
+        busy = false;
+        if (res === 'win') { G.mode = 'dialog'; setScreen(); box.hidden = false; return enter(next.win); }
+        if (res === 'flee') { ctx.fled = true; return close(); }
+        return;   // defeat: the game-over screen has taken over
+      }
+      busy = false;
+      if (c.stay) return render(def.nodes[nodeId]);
+      if (c.end || !next) return close();
+      enter(next);
+    };
+    enter(nodeId);
+  });
+}
+// ===== turn-based battle: slot rolls, focus, statuses, boss phases =====
+const XP_LEVELS = [0, 18, 45, 85, 135, 200];
+const STATUS_LABEL = { stun: 'оглушён', poison: 'яд', burn: 'огонь', guard: 'щит', weak: 'слаб' };
+const B = { scene: null, cam: null, hemi: null, sun: null, units: [], arena: null, opts: null, sel: null, current: null, resolve: null, fled: false, t: 0 };
+const ENEMY_SLOTS = { 1: [[3.7, -.6]], 2: [[3.5, -2], [3.5, .8]], 3: [[3, -3.1], [4.4, -.6], [3.3, 1.9]], 4: [[3.2, -3.4], [4.2, -1.6], [4.2, .4], [3.2, 2.2]] };
+const SUMMON_SLOTS = [[1.6, -3.2], [1.6, 2]];
+
+function initBattle() {
+  B.scene = new THREE.Scene();
+  B.scene.background = new THREE.Color(0x9fd4ee);
+  B.scene.fog = new THREE.Fog(0x9fd4ee, 22, 60);
+  B.cam = new THREE.PerspectiveCamera(40, 1, .5, 200);
+  B.hemi = new THREE.HemisphereLight(0xdcefff, 0x5a4a3a, 1.6);
+  B.sun = new THREE.DirectionalLight(0xffffff, 2.6);
+  B.sun.position.set(6, 14, 8);
+  B.sun.castShadow = true;
+  B.sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(B.sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 40 });
+  B.sun.shadow.normalBias = .04;
+  B.ember = new THREE.PointLight(0xff7a3a, 220, 40, 1.7);
+  B.ember.position.set(1, 5, 1);
+  B.scene.add(B.hemi, B.sun, B.ember);
+}
+// orbit camera: drag turns and tilts it, wheel or pinch zooms; it resets at the start of every battle
+const BCAM_PITCH = .496, bcam = { yaw: 0, pitch: BCAM_PITCH, zoom: 1, gyaw: 0, gpitch: BCAM_PITCH, gzoom: 1 };
+function resetBattleCam(snap) {
+  bcam.yaw = Math.atan2(Math.sin(bcam.yaw), Math.cos(bcam.yaw));     // unwind full turns so the reset takes the short way round
+  bcam.gyaw = 0; bcam.gpitch = BCAM_PITCH; bcam.gzoom = 1;
+  if (snap) { bcam.yaw = 0; bcam.pitch = BCAM_PITCH; bcam.zoom = 1; }
+}
+function orbitBattleCam(dx, dy) { bcam.gyaw -= dx * .006; bcam.gpitch = clamp(bcam.gpitch + dy * .004, .2, 1.3); }
+function zoomBattleCam(k) { bcam.gzoom = clamp(bcam.gzoom * k, .4, 1.7); }
+function placeBattleCam(dt) {
+  const aspect = innerWidth / innerHeight, f = Math.max(1, 1.5 / aspect * (aspect < 1 ? .66 : 1)), k = dt ? 1 - Math.pow(.0005, dt) : 1;
+  bcam.yaw = lerp(bcam.yaw, bcam.gyaw, k); bcam.pitch = lerp(bcam.pitch, bcam.gpitch, k); bcam.zoom = lerp(bcam.zoom, bcam.gzoom, k);
+  const d = 13.9 * f * bcam.zoom, yaw = bcam.yaw + Math.sin(B.t * .25) * .035, cp = Math.cos(bcam.pitch) * d, lead = 1.3 * f * bcam.zoom, cz = -.6;
+  B.cam.aspect = aspect;
+  B.cam.position.set(Math.sin(yaw) * cp, Math.sin(bcam.pitch) * d, cz + Math.cos(yaw) * cp);
+  B.cam.lookAt(Math.sin(yaw) * lead, 0, cz + Math.cos(yaw) * lead);     // aimed in front of the squads so they sit above the action dock
+  B.cam.updateProjectionMatrix();
+  $('#btn-bcam').hidden = Math.abs(bcam.gyaw) < .02 && Math.abs(bcam.gpitch - BCAM_PITCH) < .02 && Math.abs(bcam.gzoom - 1) < .02;
+}
+
+const alive = side => B.units.filter(u => u.alive && u.side === side);
+const hasStatus = (u, type) => u.statuses.some(s => s.type === type);
+const spdOf = u => u.side === 'hero' ? u.stats.spd : u.spd;
+function armorOf(u) { const g = u.statuses.find(s => s.type === 'guard'); return u.armor + (u.side === 'hero' ? G.party.arm : 0) + (g ? g.power : 0); }
+function addStatus(u, s) {
+  const cur = u.statuses.find(x => x.type === s.type);
+  if (cur) { cur.turns = Math.max(cur.turns, s.turns); if (s.power) cur.power = Math.max(cur.power || 0, s.power); }
+  else u.statuses.push({ type: s.type, turns: s.turns, power: s.power || 0 });
+  updatePlate(u);
+}
+
+function makeEnemyUnit(id, slot) {
+  const d = ENEMIES[id], f = 1 + .1 * G.rot, hp = Math.round(d.hp * f);
+  const u = { side: 'enemy', def: d, id, name: d.name, hp, maxHp: hp, armor: d.armor, acc: d.acc, spd: d.spd, abilities: d.abilities, statuses: [], alive: true, dmgMult: f };
+  u.model = makeEnemyModel(id);
+  u.model.position.set(slot[0] * B.xk, 0, slot[1]);
+  u.model.rotation.y = -Math.PI / 2;
+  B.scene.add(u.model);
+  B.units.push(u);
+  makePlate(u);
+  return u;
+}
+
+function setupBattle(opts) {
+  B.opts = opts; B.fled = false; B.units = []; B.sel = null; B.current = null;
+  B.xk = innerWidth / innerHeight < 1 ? .62 : 1;     // portrait screens: squads stand closer together
+  G.mode = 'battle'; setScreen(); showTip(0, 0, null);
+  $('#plates').innerHTML = ''; $('#floaters').innerHTML = ''; $('#actionbar').innerHTML = ''; $('#rollstrip').innerHTML = ''; $('#turnstrip').innerHTML = '';
+  if (B.arena) { B.scene.remove(B.arena); B.arena.traverse(c => { if (c.isInstancedMesh) c.material.dispose(); }); disposeObj(B.arena); }
+  B.scene.background.copy(scene.background); B.scene.fog.color.copy(scene.background);
+  B.hemi.color.copy(hemi.color); B.hemi.intensity = Math.max(1.35, hemi.intensity);
+  B.sun.color.copy(sun.color); B.sun.intensity = Math.max(2, sun.intensity);
+  B.ember.visible = opts.biome === 'ash';
+  // arena: a patch of the same hex board, flat in the middle, rough and wooded at the rim
+  const bio = BIOMES[opts.biome] || BIOMES.forest, arena = new THREE.Group(), R = mulberry32(G.turn * 31 + 5), S = 1.8;
+  const cells = [];
+  for (let q = -5; q <= 5; q++) for (let r = -5; r <= 5; r++) { const ring = (Math.abs(q) + Math.abs(r) + Math.abs(q + r)) / 2; if (ring <= 5) cells.push({ q, r, ring }); }
+  const tiles = new THREE.InstancedMesh(tileMesh.geometry.clone(), new THREE.MeshLambertMaterial({ vertexColors: true }), cells.length);
+  tiles.receiveShadow = true; tiles.frustumCulled = false;
+  const types = bio.decor.map(d => d[0]).filter(t => t !== 'lava');
+  cells.forEach((c, i) => {
+    const x = SQ3 * (c.q + c.r / 2) * S, z = 1.5 * c.r * S, y = c.ring <= 2 ? 0 : Math.round((R() - .3) * 5) / 10 * (c.ring - 2);
+    tiles.setMatrixAt(i, _m4.compose(_v3.set(x, y, z), _q4.identity(), _s3.set(S, 1, S)));
+    tiles.setColorAt(i, _col.setHex(bio.colors[Math.floor(R() * 3)]));
+    if (c.ring >= 3 && R() < .7 && !(z > 3 && Math.abs(x) < 7)) {
+      const m = new THREE.Mesh(propGeo(pick(types, R)), getPropMat());
+      m.position.set(x + (R() - .5), y, z + (R() - .5)); m.rotation.y = R() * TAU; m.scale.setScalar(1.6 + R() * 1.2);
+      m.castShadow = true;
+      arena.add(m);
+    }
+  });
+  arena.add(tiles);
+  B.scene.add(arena); B.arena = arena;
+  G.party.heroes.forEach((h, i) => {
+    h.side = 'hero'; h.statuses = []; h.alive = h.hp > 0;
+    h.model = makeHeroModel(h.def);
+    h.model.position.set([-3, -4.5, -3.5][i] * B.xk, 0, [-3.1, -.6, 1.9][i]);
+    h.model.rotation.y = Math.PI / 2;
+    B.scene.add(h.model);
+    B.units.push(h);
+    makePlate(h);
+  });
+  const slots = ENEMY_SLOTS[opts.enemies.length] || ENEMY_SLOTS[4];
+  opts.enemies.forEach((id, i) => makeEnemyUnit(id, slots[i]));
+  if (opts.boss) {
+    const k = B.units.find(u => u.def && u.def.boss);
+    if (G.flags.kingShaken) { k.armor -= 1; addStatus(k, { type: 'stun', turns: 1 }); say('Имя попало в цель: Король дрогнул и пропускает первый ход.'); }
+    if (G.flags.kingDoubt) { k.hp = Math.round(k.maxHp * .8); say('Сомнение стоило Королю пятой части сил.'); }
+    updatePlate(k);
+  }
+  resetBattleCam(true);
+  placeBattleCam();
+}
+
+function startBattle(opts) {
+  return new Promise(resolve => { B.resolve = resolve; setupBattle(opts); runBattle(); });
+}
+
+// ---------- DOM: plates above units, floaters, roll strip ----------
+const _p3 = new THREE.Vector3();
+function toScreen(v, yOff) {
+  _p3.copy(v); _p3.y += yOff;
+  _p3.project(B.cam);
+  return { x: (_p3.x * .5 + .5) * innerWidth, y: (-_p3.y * .5 + .5) * innerHeight };
+}
+function makePlate(u) {
+  const p = el('button', 'plate ' + u.side);
+  p.onclick = () => onPlateClick(u);
+  $('#plates').appendChild(p);
+  u.plate = p;
+  updatePlate(u);
+}
+function updatePlate(u) {
+  if (!u.plate) return;
+  const st = u.statuses.map(s => `<span class="st ${s.type}">${STATUS_LABEL[s.type]}${s.type === 'poison' || s.type === 'burn' ? ' ' + s.turns : ''}</span>`).join('');
+  u.plate.innerHTML = `<b>${u.name}</b><div class="bar"><i style="width:${u.hp / u.maxHp * 100}%"></i><em>${u.hp} / ${u.maxHp}</em></div>
+    <div class="plate-row">${u.side === 'hero' ? `<span class="pips">${pipRow(u.focus, u.maxFocus, 'focus')}</span>` : ''}<span class="arm" title="Броня">броня ${armorOf(u)}</span>${st}</div>`;
+  u.plate.classList.toggle('dead', !u.alive);
+}
+function floater(u, text, cls = '') {
+  const s = toScreen(u.model.position, u.model.userData.height * .8), f = el('div', 'floater ' + cls, text);
+  f.style.left = s.x + (rng() - .5) * 30 + 'px'; f.style.top = s.y + 'px';
+  $('#floaters').appendChild(f);
+  setTimeout(() => f.remove(), 1100);
+}
+async function showRoll(u, ab, rolls) {
+  const strip = $('#rollstrip');
+  strip.className = 'show ' + u.side;
+  strip.innerHTML = `<b>${u.name}</b><span>${ab.name}</span><span class="pips big">${rolls.map(() => PIP('empty')).join('')}</span>`;
+  const pips = [...strip.querySelectorAll('.pip')];
+  for (let i = 0; i < rolls.length; i++) { await sleep(rolls[i] === 'focus' ? 60 : 150); pips[i].className = 'pip pop ' + rolls[i]; }
+  await sleep(rolls.length ? 260 : 380);
+}
+function renderTurnStrip(order, idx) {
+  $('#turnstrip').innerHTML = order.map((u, i) => `<span class="${u.side} ${i === idx ? 'now' : ''} ${!u.alive || i < idx ? 'past' : ''}">${u.name}</span>`).join('');
+}
+function setTargets(list) { B.units.forEach(u => u.plate.classList.toggle('target', !!list && list.includes(u))); }
+
+// ---------- effects ----------
+function flash(model, color = 0xff4a2a) {
+  const mats = [];
+  model.traverse(c => {
+    if (c.isMesh && c.material.isMeshLambertMaterial && !c.material.transparent) {
+      if (!c.userData.own) { c.material = c.material.clone(); c.userData.own = true; }
+      mats.push(c.material);
+    }
+  });
+  tween(.32, k => mats.forEach(m => m.emissive.setHex(color).multiplyScalar(1 - k)), linear);
+}
+function damage(t, n, cls = 'dmg') {
+  t.hp = Math.max(0, t.hp - n);
+  floater(t, '−' + n, cls);
+  flash(t.model);
+  if (t.hp <= 0) {
+    t.alive = false; t.statuses = [];
+    const m = t.model, hero = t.side === 'hero';
+    tween(.45, k => { m.rotation.z = k * Math.PI / 2 * (hero ? 1 : -1); m.position.y = -k * .05; }).then(() => { if (!hero) tween(.4, k => m.scale.setScalar(Math.max(.001, m.scale.x * (1 - k * .5)))).then(() => { m.visible = false; }); });
+  } else tween(.25, k => { t.model.rotation.z = Math.sin(k * 19) * .09 * (1 - k); }, linear);
+  updatePlate(t);
+}
+function heal(t, n) {
+  const before = t.hp;
+  t.hp = Math.min(t.maxHp, t.hp + n);
+  floater(t, '+' + (t.hp - before), 'heal');
+  flash(t.model, 0x3a8a3a);
+  updatePlate(t);
+}
+async function animAttack(u, targets, ab, onImpact) {
+  const m = u.model, home = m.position.clone(), arm = m.userData.parts.armR;
+  if (ab.ranged != null) {
+    if (arm) await tween(.18, k => { arm.rotation.x = -1.6 * k; });
+    const from = home.clone(); from.y += m.userData.height * .7;
+    await Promise.all(targets.map(t => {
+      const p = new THREE.Mesh(ico(.14), glow(ab.ranged)), to = t.model.position.clone();
+      to.y += t.model.userData.height * .55;
+      B.scene.add(p);
+      return tween(.3, k => { p.position.lerpVectors(from, to, k); p.position.y += Math.sin(k * Math.PI) * .7; }, linear).then(() => B.scene.remove(p));
+    }));
+    onImpact();
+    if (arm) tween(.22, k => { arm.rotation.x = -1.6 * (1 - k); });
+    await sleep(160);
+  } else {
+    const tp = targets.length === 1 ? targets[0].model.position.clone() : new THREE.Vector3(u.side === 'hero' ? 1.6 : -1.6, 0, 0);
+    const dir = tp.sub(home), d = dir.length(), stop = home.clone().add(dir.normalize().multiplyScalar(Math.max(0, d - 1.35)));
+    if (arm) tween(.24, k => { arm.rotation.x = -2.3 * k; });
+    await tween(.28, k => { m.position.lerpVectors(home, stop, k); m.position.y = Math.sin(k * Math.PI) * .4; }, easeOut);
+    if (arm) await tween(.09, k => { arm.rotation.x = lerp(-2.3, .5, k); }, linear);
+    else await tween(.09, k => { m.userData.parts.torso.rotation.x = k * .5; }, linear);
+    onImpact();
+    await sleep(140);
+    if (arm) tween(.25, k => { arm.rotation.x = .5 * (1 - k); }); else tween(.2, k => { m.userData.parts.torso.rotation.x = .5 * (1 - k); });
+    await tween(.3, k => { m.position.lerpVectors(stop, home, k); });
+  }
+}
+
+// ---------- resolving an ability ----------
+async function performAbility(u, ab, targets, focusUsed) {
+  const chance = u.side === 'hero' ? u.stats[ab.stat] : u.acc, rolls = [];
+  for (let i = 0; i < ab.slots; i++) rolls.push(i < focusUsed ? 'focus' : (rng() * 100 < chance ? 'hit' : 'miss'));
+  const succ = rolls.filter(r => r !== 'miss').length, perfect = ab.slots > 0 && succ === ab.slots, ratio = ab.slots ? succ / ab.slots : 1;
+  await showRoll(u, ab, rolls);
+  if (ab.kind === 'buff') {
+    addStatus(u, ab.status);
+    floater(u, 'Щит поднят', 'heal'); flash(u.model, 0x3a6a9a);
+    await sleep(450);
+    return;
+  }
+  if (succ === 0) {
+    if (ab.kind === 'heal') { floater(u, 'Не вышло', 'miss'); await sleep(450); return; }
+    await animAttack(u, targets, ab, () => targets.forEach(t => floater(t, 'Промах', 'miss')));
+    return;
+  }
+  if (ab.kind === 'heal') {
+    const amt = Math.max(1, Math.round(ab.heal * ratio)), arm = u.model.userData.parts.armR;
+    if (arm) await tween(.2, k => { arm.rotation.x = -2 * k; });
+    targets.forEach(t => {
+      heal(t, amt);
+      if (perfect && ab.perfect && ab.perfect.cleanse) { t.statuses = t.statuses.filter(s => s.type !== 'poison' && s.type !== 'burn'); updatePlate(t); }
+    });
+    if (arm) tween(.25, k => { arm.rotation.x = -2 * (1 - k); });
+    await sleep(450);
+    return;
+  }
+  await animAttack(u, targets, ab, () => {
+    for (const t of targets) {
+      if (!t.alive) continue;
+      let raw = (ab.dmg + (u.side === 'hero' ? G.party.wpn * 2 : 0)) * ratio * (u.dmgMult || 1);
+      if (perfect) raw *= (ab.perfect && ab.perfect.mult) || 1.2;
+      if (hasStatus(u, 'weak')) raw *= .7;
+      const pierce = ab.kind === 'magic' || (perfect && ab.perfect && ab.perfect.pierce);
+      damage(t, Math.max(1, Math.round(raw) - (pierce ? 0 : armorOf(t))), perfect ? 'dmg crit' : 'dmg');
+      if (!t.alive) continue;
+      if (perfect && ab.perfect) {
+        if (ab.perfect.stun) { if (t.def && t.def.boss) floater(t, 'Не оглушить', 'miss'); else addStatus(t, { type: 'stun', turns: 1 }); }
+        if (ab.perfect.status) addStatus(t, ab.perfect.status);
+      }
+      if (ab.status && succ >= (ab.status.need ?? ab.slots)) addStatus(t, ab.status);
+    }
+  });
+}
+
+// ---------- turn flow ----------
+function battleResult() {
+  if (!alive('enemy').length) return 'win';
+  if (!alive('hero').length) return 'lose';
+  return null;
+}
+async function turnStart(u) {
+  if (u.def && u.def.boss) {
+    if (!u.phase2 && u.hp <= u.maxHp / 2) await bossPhase2(u);
+    if (u.phase2 && u.regen && u.hp < u.maxHp) { heal(u, 8); await sleep(400); }
+  }
+  for (const s of [...u.statuses]) {
+    if (s.type === 'poison' || s.type === 'burn') { damage(u, s.power, 'dmg ' + s.type); await sleep(420); if (!u.alive) return false; }
+  }
+  const stunned = hasStatus(u, 'stun');
+  u.statuses.forEach(s => s.turns--);
+  u.statuses = u.statuses.filter(s => s.turns > 0);
+  updatePlate(u);
+  if (stunned) { floater(u, 'Оглушён', 'miss'); await sleep(520); return false; }
+  return true;
+}
+async function bossPhase2(u) {
+  u.phase2 = true;
+  banner('Корона вспыхивает', 'Король сражается в полную силу');
+  flash(u.model, 0xff8a2a);
+  await sleep(1100);
+  if (!G.seals.winds) {
+    SUMMON_SLOTS.forEach(s => { const imp = makeEnemyUnit('imp', s); imp.model.scale.multiplyScalar(.01); const m = imp.model, k0 = .72; tween(.4, k => m.scale.setScalar(Math.max(.01, k0 * k)), easeOutBack); });
+    say('Из пепла поднимаются бесы.');
+  } else say('Печать Ветров прибивает пепел к земле: бесы не приходят.');
+  if (!G.seals.roots) { u.regen = true; say('Корона затягивает раны Короля: +8 здоровья в начале его хода.'); }
+  else say('Печать Корней держит раны Короля открытыми.');
+  await sleep(700);
+}
+async function enemyTurn(u) {
+  await sleep(320);
+  let pool = u.abilities.slice();
+  if (u.def.boss && G.seals.waters) pool = pool.map(a => a === 'firewave' ? 'firewave_weak' : a);
+  let id = pick(pool);
+  if (u.lastAb === id && ABILITIES[id].target === 'allEnemies' && pool.some(a => a !== id)) id = pool.find(a => a !== id);
+  u.lastAb = id;
+  const ab = ABILITIES[id], heroes = alive('hero');
+  let targets = heroes;
+  if (ab.target !== 'allEnemies') {
+    const g = heroes.find(h => hasStatus(h, 'guard'));
+    if (g && rng() < .65) targets = [g];
+    else {
+      const w = heroes.map(h => 1 + (1 - h.hp / h.maxHp));
+      let x = rng() * w.reduce((a, b) => a + b, 0), t = heroes[0];
+      for (let i = 0; i < heroes.length; i++) { x -= w[i]; if (x <= 0) { t = heroes[i]; break; } }
+      targets = [t];
+    }
+  }
+  await performAbility(u, ab, targets, 0);
+}
+function heroTurn(u) {
+  return new Promise(resolve => { B.sel = { u, ab: null, item: null, focus: 0, resolve }; renderActionBar(); });
+}
+function validTargets() {
+  const s = B.sel;
+  if (!s) return null;
+  if (s.item) return alive('hero').filter(h => s.item === 'herb' ? h.hp < h.maxHp : h.focus < h.maxFocus);
+  if (!s.ab) return null;
+  const ab = ABILITIES[s.ab];
+  return ab.target === 'enemy' ? alive('enemy') : ab.target === 'ally' ? alive('hero') : null;
+}
+function renderActionBar() {
+  const s = B.sel, bar = $('#actionbar');
+  if (!s) { bar.innerHTML = ''; setTargets(null); return; }
+  const u = s.u, P = G.party;
+  const cards = u.abilities.map((id, i) => {
+    const ab = ABILITIES[id], dmg = ab.dmg ? `урон до ${ab.dmg + P.wpn * 2}` : ab.heal ? `лечение до ${ab.heal}` : 'без броска';
+    return `<button class="abil ${s.ab === id ? 'sel' : ''}" data-ab="${id}"><kbd>${i + 1}</kbd><b>${ab.name}</b>
+      <span class="pips">${pipRow(0, ab.slots, 'x')}</span><small>${ab.stat ? `${STAT_NAMES[ab.stat]} ${u.stats[ab.stat]} % · ` : ''}${dmg}</small><em>${ab.desc}</em></button>`;
+  }).join('');
+  let foot = '<span class="hint">Выберите способность</span>';
+  if (s.item) foot = `<span class="hint">Кому дать ${s.item === 'herb' ? 'траву' : 'тоник'}? Нажмите на героя.</span>`;
+  else if (s.ab) {
+    const ab = ABILITIES[s.ab], p = ab.stat ? u.stats[ab.stat] / 100 : 1, maxF = Math.min(u.focus, ab.slots);
+    const ctl = ab.slots ? `<span class="focusctl">Фокус <button class="mini" data-f="-1" ${s.focus <= 0 ? 'disabled' : ''}>−</button><b>${s.focus}</b><button class="mini" data-f="1" ${s.focus >= maxF ? 'disabled' : ''}>+</button></span>
+      <span class="chance">Все слоты: ${Math.round(chanceAtLeast(ab.slots - s.focus, ab.slots - s.focus, p) * 100)} % · хотя бы один: ${Math.round(chanceAtLeast(ab.slots - s.focus, Math.max(0, 1 - s.focus), p) * 100)} %</span>` : '';
+    foot = ctl + (validTargets() ? '<span class="hint">Нажмите на цель</span>' : '<button class="btn" data-go="1">Применить</button>');
+  }
+  bar.innerHTML = `<div class="ab-head" style="--tint:${u.def.tint}"><b>${u.name}</b><span>${u.cls} · ходит сейчас</span></div>
+    <div class="ab-row">${cards}</div>
+    <div class="ab-foot">${foot}<span class="spacer"></span>
+      <button class="mini" data-item="herb" ${P.herbs ? '' : 'disabled'}>Трава ×${P.herbs}</button>
+      <button class="mini" data-item="tonic" ${P.tonics ? '' : 'disabled'}>Тоник ×${P.tonics}</button>
+      ${B.opts.canFlee ? '<button class="mini" data-flee="1">Бежать</button>' : ''}</div>`;
+  setTargets(validTargets());
+}
+function onActionClick(e) {
+  const s = B.sel, t = e.target.closest('button');
+  if (!s || !t) return;
+  if (t.dataset.ab) { s.ab = t.dataset.ab; s.item = null; s.focus = 0; renderActionBar(); }
+  else if (t.dataset.f) { s.focus = clamp(s.focus + Number(t.dataset.f), 0, Math.min(s.u.focus, ABILITIES[s.ab].slots)); renderActionBar(); }
+  else if (t.dataset.item) { s.item = s.item === t.dataset.item ? null : t.dataset.item; s.ab = null; renderActionBar(); }
+  else if (t.dataset.go) commitAction(null);
+  else if (t.dataset.flee) commitFlee();
+}
+function onPlateClick(u) {
+  const list = validTargets();
+  if (list && list.includes(u)) commitAction(u);
+}
+async function commitAction(target) {
+  const s = B.sel;
+  if (!s || (!s.ab && !s.item)) return;
+  B.sel = null; renderActionBar();
+  const u = s.u;
+  if (s.item === 'herb') { G.party.herbs--; heal(target, Math.ceil(target.maxHp * .45)); await sleep(500); }
+  else if (s.item === 'tonic') { G.party.tonics--; target.focus = Math.min(target.maxFocus, target.focus + 2); floater(target, '+фокус', 'heal'); updatePlate(target); await sleep(500); }
+  else {
+    const ab = ABILITIES[s.ab];
+    u.focus -= s.focus; updatePlate(u);
+    const targets = ab.target === 'allEnemies' ? alive('enemy') : ab.target === 'self' ? [u] : [target];
+    await performAbility(u, ab, targets, s.focus);
+  }
+  s.resolve();
+}
+async function commitFlee() {
+  const s = B.sel;
+  B.sel = null; renderActionBar();
+  const hs = alive('hero'), sp = hs.reduce((a, h) => a + h.stats.spd, 0) / hs.length, rolls = [0, 1, 2].map(() => rng() * 100 < sp ? 'hit' : 'miss');
+  await showRoll(s.u, { name: 'Бегство: нужно 2 из 3' }, rolls);
+  if (rolls.filter(r => r === 'hit').length >= 2) B.fled = true;
+  else { floater(s.u, 'Не уйти', 'miss'); await sleep(400); }
+  s.resolve();
+}
+
+async function runBattle() {
+  const o = B.opts;
+  banner(o.boss ? 'Пепельный Король' : 'Бой', o.boss && !o.ambush ? 'Последний Смотритель маяка' : o.ambush === 'party' ? 'Засада удалась: враги пропускают раунд' : o.ambush === 'enemy' ? 'Вас застали врасплох: герои пропускают раунд' : groupName(o.enemies));
+  await sleep(900);
+  for (let round = 1; ; round++) {
+    const order = B.units.filter(u => u.alive).map(u => ({ u, ini: spdOf(u) + rng() * 25 })).sort((a, b) => b.ini - a.ini).map(x => x.u);
+    for (let i = 0; i < order.length; i++) {
+      const u = order[i];
+      if (!u.alive) continue;
+      B.current = u;
+      renderTurnStrip(order, i);
+      B.units.forEach(x => x.plate.classList.toggle('now', x === u));
+      if (round === 1 && ((o.ambush === 'party' && u.side === 'enemy') || (o.ambush === 'enemy' && u.side === 'hero'))) { floater(u, 'Врасплох', 'miss'); await sleep(380); continue; }
+      const can = await turnStart(u);
+      if (battleResult()) return finishBattle(battleResult());
+      if (!can) continue;
+      if (u.side === 'hero') await heroTurn(u); else await enemyTurn(u);
+      if (B.fled) return finishBattle('flee');
+      if (battleResult()) return finishBattle(battleResult());
+    }
+  }
+}
+
+function levelUp() {
+  const P = G.party;
+  P.level++;
+  P.heroes.forEach(h => {
+    h.maxHp += h.def.hpGain;
+    for (const k in h.stats) h.stats[k] = Math.min(92, h.stats[k] + (k === h.def.main ? 3 : 1));
+    h.hp = Math.min(h.maxHp, Math.max(h.hp, 1) + Math.ceil(h.maxHp * .4));
+    if (P.level === 3 || P.level === 5) { h.maxFocus++; h.focus++; }
+  });
+}
+async function finishBattle(res) {
+  B.sel = null; renderActionBar(); setTargets(null);
+  B.units.forEach(u => u.plate.classList.remove('now'));
+  await sleep(700);
+  const P = G.party;
+  if (res === 'lose') { gameOver(); return; }
+  if (res === 'win') {
+    let xp = 0, gold = 0;
+    B.units.filter(u => u.side === 'enemy').forEach(u => { xp += u.def.xp; gold += randInt(u.def.gold[0], u.def.gold[1]); });
+    const lines = [`Золото: +${gold}`, `Опыт: +${xp}`];
+    P.gold += gold; P.xp += xp;
+    if (rng() < .3) { P.herbs++; lines.push('Найдена целебная трава'); }
+    P.heroes.forEach(h => { if (h.hp <= 0) { h.hp = Math.ceil(h.maxHp * .3); lines.push(`${h.name} приходит в себя`); } });
+    while (P.level < 6 && P.xp >= XP_LEVELS[P.level]) { levelUp(); lines.push(`Уровень ${P.level}: здоровье и характеристики выросли${P.level === 3 || P.level === 5 ? ', фокус +1' : ''}`); }
+    G.stats.fights++;
+    await new Promise(r => {
+      const box = $('#result');
+      box.innerHTML = `<h2>Победа</h2><ul>${lines.map(l => `<li>${l}</li>`).join('')}</ul><button class="btn" id="res-ok">Продолжить</button>`;
+      box.hidden = false;
+      $('#res-ok').onclick = () => { box.hidden = true; r(); };
+    });
+  } else { G.stats.fled++; say('Отряд вырвался из боя.'); }
+  clearBattle();
+  G.mode = 'world'; setScreen(); refreshHUD();
+  B.resolve(res);
+}
+
+function clearBattle() {
+  B.units.forEach(u => { if (u.model) { B.scene.remove(u.model); disposeObj(u.model); } u.model = null; u.plate = null; if (u.side === 'hero') { u.statuses = []; u.alive = true; } });
+  B.units = []; B.sel = null; B.current = null;
+  $('#plates').innerHTML = ''; $('#floaters').innerHTML = ''; $('#turnstrip').innerHTML = ''; $('#actionbar').innerHTML = ''; $('#rollstrip').className = '';
+}
+
+function updateBattle(dt, t) {
+  B.t = t;
+  placeBattleCam(dt);
+  const narrow = innerWidth < 760, live = B.units.filter(u => u.model);
+  const pts = live.map(u => toScreen(u.model.position, u.model.userData.height * (narrow ? 1.25 : .62)));
+  const midX = pts.reduce((a, p) => a + p.x, 0) / (pts.length || 1);     // plates hang on the outer side of each squad, whichever way the camera faces
+  live.forEach((u, i) => {
+    const m = u.model, ph = u.plate, s = pts[i];
+    if (u.alive) {
+      m.userData.parts.torso.position.y = m.userData.baseY + Math.sin(t * 2.4 + m.position.z) * .025;
+      if (u === B.current && u.side === 'hero' && B.sel) m.position.y = Math.abs(Math.sin(t * 4)) * .06;
+    }
+    const w = ph.offsetWidth, off = (22 + m.userData.height * 14) / Math.sqrt(bcam.zoom);
+    const px = clamp(narrow ? s.x - w / 2 : s.x < midX ? s.x - off - w : s.x + off, 4, innerWidth - w - 4), py = clamp(s.y - (narrow ? ph.offsetHeight : 28), 40, innerHeight - 70);
+    ph.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px)`;
+  });
+}
+// ===== game flow: turns, movement, encounters, input, boot =====
+let REACH = null, clockT = 0, lastT = 0, partyMoving = false;
+
+function makeHero(def) {
+  return { def, id: def.id, name: def.name, cls: def.cls, hp: def.hp, maxHp: def.hp, focus: def.focus, maxFocus: def.focus, armor: def.armor, stats: { ...def.stats }, abilities: def.abilities, statuses: [], side: 'hero', alive: true };
+}
+const sealCount = () => Object.values(G.seals).filter(Boolean).length;
+const addGold = n => { G.party.gold += n; };
+const addRot = n => { G.rot = clamp(G.rot + n, 0, 6); };
+const healAll = f => G.party.heroes.forEach(h => { h.hp = Math.min(h.maxHp, h.hp + Math.ceil(h.maxHp * f)); });
+const restoreFocus = () => G.party.heroes.forEach(h => { h.focus = h.maxFocus; });
+const partyHurt = () => G.party.heroes.some(h => h.hp < h.maxHp || h.focus < h.maxFocus);
+function hurtAll(n) { G.party.heroes.forEach(h => { h.hp = Math.max(1, h.hp - n); }); }
+function hurtRandom(n) { const h = pick(G.party.heroes), d = Math.min(n, h.hp - 1); h.hp -= d; return `${h.name} теряет ${d} здоровья`; }
+function giveSeal(k) {
+  if (G.seals[k]) return;
+  G.seals[k] = true;
+  banner(SEALS[k].name, SEALS[k].effect);
+  say(`Получена ${SEALS[k].name}. ${SEALS[k].effect}.`);
+  refreshPoi(MAP.gate.poi);
+}
+function chestLoot(poi) {
+  const tier = { forest: 0, plains: 1, swamp: 2, frost: 2, ash: 3 }[poi.hex.biome], g = 14 + tier * 7 + randInt(0, 7);
+  addGold(g);
+  let s = `Внутри ${g} золота`;
+  if (rng() < .6) { G.party.herbs++; s += ', целебная трава'; }
+  if (rng() < .35) { G.party.tonics++; s += ', тоник'; }
+  return s + '.';
+}
+function revealQuestSites() { for (const p of MAP.pois) if (['hermit', 'witch', 'tower'].includes(p.type)) revealAround(p.hex, 1); }
+const isNight = () => G.phase >= 4;
+const visionRadius = () => isNight() ? 1 : 2;
+
+function newGame(seed) {
+  clearBattle();
+  G = {
+    seed, mode: 'title', busy: false, turn: 1, day: 1, phase: 0, rot: 0, moves: 0, movesMax: 0, moved: false, rested: false,
+    seals: { roots: false, waters: false, winds: false }, flags: {}, stats: { fights: 0, fled: 0 }, ending: null, endTurnAfter: false,
+    party: { hex: null, heroes: HERO_DEFS.map(makeHero), gold: 15, herbs: 2, tonics: 1, xp: 0, level: 1, wpn: 0, arm: 0 },
+  };
+  buildWorld(generateMap(seed));
+  G.party.hex = MAP.start;
+  revealAround(MAP.start, 3);
+  setLighting(0, true);
+  camRig.yaw = .55; camRig.goalDist = camRig.dist = 16; camRig.orbit = true;
+  REACH = null;
+  $('#log').innerHTML = ''; $('#endscreen').hidden = true; $('#dialog').hidden = true; $('#result').hidden = true;
+  $('#seedtext').textContent = seed;
+  $('#title').hidden = false;
+  refreshHUD(); setScreen();
+}
+async function startPlay() {
+  if (G.mode !== 'title') return;
+  $('#title').hidden = true;
+  G.mode = 'world'; setScreen();
+  camRig.orbit = false; camRig.yaw = 0; camRig.goalDist = 21;
+  beginTurn();
+  await sleep(500);
+  await triggerPoi(MAP.start.poi);
+  afterAction();
+}
+
+function beginTurn() {
+  const hs = G.party.heroes, sp = hs.reduce((a, h) => a + h.stats.spd, 0) / hs.length;
+  let n = 0;
+  for (let i = 0; i < 4; i++) if (rng() * 100 < sp) n++;
+  G.moves = G.movesMax = 2 + n; G.moved = false;
+  refreshHUD(); updateReach();
+}
+function updateReach() {
+  if (G.mode !== 'world' || G.busy || G.ending) { REACH = null; showReach(null); return; }
+  REACH = computeReach(G.party.hex, G.moves);
+  showReach(REACH);
+}
+function ambushDialog(group) {
+  return { speaker: 'Ночная засада', role: BIOMES[G.party.hex.biome].name, tint: '#e5583c', start: 'a', nodes: {
+    a: { text: `Часовой клюёт носом, и темнота этим пользуется. К стоянке выходят: ${groupName(group)}.`, choices: [{ label: 'К оружию', to: { fight: { enemies: group, ambush: 'enemy', canFlee: true }, win: 'won' } }] },
+    won: { auto: true },
+  } };
+}
+async function endTurn() {
+  if (!G || G.mode !== 'world' || G.busy || G.ending) return;
+  G.busy = true; REACH = null; showReach(null); showPath(null);
+  G.turn++; G.phase = (G.phase + 1) % 6;
+  if (G.phase === 0) {
+    G.day++; addRot(1);
+    G.party.heroes.forEach(h => { h.focus = Math.min(h.maxFocus, h.focus + 1); });
+    banner(`День ${G.day}`, G.rot >= 6 ? 'Гниль в полной силе' : 'Гниль крепнет: враги стали сильнее');
+  } else if (G.phase === 3) banner('Вечер', 'Скоро стемнеет');
+  else if (G.phase === 4) banner('Ночь', 'Обзор меньше, в глуши возможны засады');
+  setLighting(G.phase);
+  refreshHUD();
+  await sleep(650);
+  const h = G.party.hex, safe = h.poi && (h.poi.type === 'town' || h.poi.type === 'camp');
+  const risk = isNight() && !safe && rng() < (G.rested ? .3 : .18);
+  G.rested = false; G.busy = false;
+  if (risk) { await openDialog(ambushDialog(pick(BIOMES[h.biome].groups)), {}); if (G.mode !== 'world') return; }
+  beginTurn();
+}
+function rest() {
+  if (!G || G.mode !== 'world' || G.busy || G.moved) return;
+  healAll(.15);
+  G.party.heroes.forEach(h => { h.focus = Math.min(h.maxFocus, h.focus + 1); });
+  G.rested = true;
+  say('Привал: немного здоровья и по одному очку фокуса каждому.');
+  endTurn();
+}
+function useItem(kind, i) {
+  if (!G || (G.mode !== 'world' && G.mode !== 'dialog')) return;
+  const h = G.party.heroes[i], P = G.party;
+  if (kind === 'herb' && P.herbs > 0 && h.hp < h.maxHp) { P.herbs--; h.hp = Math.min(h.maxHp, h.hp + Math.ceil(h.maxHp * .45)); say(`${h.name}: целебная трава.`); }
+  if (kind === 'tonic' && P.tonics > 0 && h.focus < h.maxFocus) { P.tonics--; h.focus = Math.min(h.maxFocus, h.focus + 2); say(`${h.name}: тоник фокуса.`); }
+  refreshHUD();
+}
+
+async function triggerPoi(poi) {
+  const def = poi.type === 'town' ? DIALOGS[poi.townId] : poi.type === 'enemy' ? enemyDialog(poi) : poi.type === 'boss' ? DIALOGS.king : DIALOGS[poi.type];
+  showReach(null); showPath(null);
+  const ctx = await openDialog(def, { poi });
+  if (G.ending) { poi.done = true; refreshPoi(poi); showEnding(); return ctx; }
+  refreshPoi(poi); refreshHUD();
+  return ctx;
+}
+async function onHexClick(h) {
+  if (!G || G.mode !== 'world' || G.busy || G.ending || !h) return;
+  if (h === G.party.hex) {
+    const p = h.poi;
+    if (p && (!p.done || p.type === 'town' || p.type === 'camp')) { await triggerPoi(p); afterAction(); }
+    return;
+  }
+  if (!REACH || !REACH.has(h)) return;
+  G.busy = true;
+  const reach = REACH, path = pathTo(reach, h), poi = h.poi, blocked = isBlocking(poi), walk = blocked ? path.slice(0, -1) : path;
+  const triggers = poi && (blocked || stopsAt(h) || poi.type === 'town' || poi.type === 'camp');
+  showReach(null); showPath(null); showHover(null); showTip(0, 0, null);
+  partyMoving = true;
+  await animateMove(walk, visionRadius);
+  partyMoving = false;
+  G.moved = true;
+  G.moves -= walk.length ? reach.get(walk[walk.length - 1]).cost : 0;
+  refreshHUD();
+  if (triggers) {
+    const ctx = await triggerPoi(poi);
+    if (G.mode !== 'world' || G.ending) { G.busy = false; return; }
+    if (blocked && ctx.enter) {
+      G.moves = Math.max(0, G.moves - BIOMES[h.biome].cost);
+      partyMoving = true;
+      await animateMove([h], visionRadius);
+      partyMoving = false;
+    }
+  }
+  G.busy = false;
+  afterAction();
+}
+function afterAction() {
+  if (G.mode !== 'world' || G.ending) return;
+  refreshHUD();
+  if (G.endTurnAfter) { G.endTurnAfter = false; endTurn(); return; }
+  updateReach();
+  if (G.moves <= 0 || !REACH || REACH.size === 0) { const turn = G.turn; setTimeout(() => { if (G.turn === turn && G.mode === 'world' && !G.busy) endTurn(); }, 900 / TIME_SCALE); }
+}
+
+function showEnding() {
+  const e = ENDINGS[G.ending], box = $('#endscreen');
+  G.mode = 'over'; setScreen(); showReach(null);
+  camRig.orbit = true; camRig.goalDist = 15; setLighting(0);
+  for (const h of MAP.hexes) if (!h.seen) { h.seen = true; revealAnims.push({ h, t: -hexDist(h, G.party.hex) * .05 }); }
+  box.innerHTML = `<div class="end-card"><small>Маяк свободен</small><h2>${e.title}</h2><p>${e.text}</p>
+    <ul><li>Дней в пути: ${G.day}</li><li>Печатей собрано: ${sealCount()} из 3</li><li>Боёв выиграно: ${G.stats.fights}</li><li>Гниль: ${G.rot} из 6</li></ul>
+    <div class="end-row"><button class="btn" data-new="same">Пройти эту карту ещё раз</button><button class="btn ghost" data-new="rand">Новая карта</button></div></div>`;
+  box.hidden = false;
+}
+function gameOver() {
+  const box = $('#endscreen');
+  G.mode = 'over'; setScreen();
+  box.innerHTML = `<div class="end-card bad"><small>День ${G.day}, ${BIOMES[G.party.hex.biome].name}</small><h2>Отряд пал</h2><p>Некому донести печати до Врат. Гниль дойдёт до заставы к утру.</p>
+    <div class="end-row"><button class="btn" data-new="same">Начать заново на этой карте</button><button class="btn ghost" data-new="rand">Новая карта</button></div></div>`;
+  box.hidden = false;
+}
+
+function hexTip(h) {
+  if (!h.seen) return '<b>Неизведанные земли</b><span>Подойдите ближе, чтобы открыть</span>';
+  if (h.terrain === 'water') return '<b>Вода</b><span>Непроходимо</span>';
+  const B0 = BIOMES[h.biome];
+  let s = `<b>${B0.name}</b>`;
+  if (h.terrain === 'mountain') return s + `<span>${h.wall ? 'Стена Пустоши: непроходимо' : 'Горы: непроходимо'}</span>`;
+  s += `<span>Шагов на гекс: ${B0.cost}</span>`;
+  const p = h.poi;
+  if (p && !p.hidden) {
+    const info = POI_INFO[p.type], name = typeof info.name === 'function' ? info.name(p) : info.name;
+    s += `<hr><b class="${info.cat}">${name}</b><span>${p.done && p.type !== 'town' && p.type !== 'camp' ? 'Здесь больше нечего делать' : info.hint}</span>`;
+  }
+  if (REACH && REACH.has(h)) s += `<em>Путь: ${REACH.get(h).cost} из ${G.moves}</em>`;
+  else if (h === G.party.hex) s += p ? '<em>Нажмите, чтобы осмотреться</em>' : '<em>Отряд здесь</em>';
+  return s;
+}
+
+// ---------- input ----------
+function initInput() {
+  const cv = renderer.domElement, ptrs = new Map();
+  let drag = null, pinch = 0;
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+  cv.addEventListener('pointerdown', e => {
+    ptrs.set(e.pointerId, e);
+    try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+    drag = { x: e.clientX, y: e.clientY, moved: false, rot: e.button === 2 || e.shiftKey };
+    if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); drag.moved = true; }
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!G) return;
+    const battle = G.mode === 'battle';
+    if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, e);
+    if (ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()], d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      if (pinch) { if (battle) zoomBattleCam(pinch / d); else camRig.goalDist = clamp(camRig.goalDist * pinch / d, 9, 40); }
+      pinch = d;
+      return;
+    }
+    if (drag) {
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) > 6) drag.moved = true;
+      if (drag.moved) {
+        if (battle) orbitBattleCam(dx, dy);
+        else if (drag.rot) camRig.yaw -= dx * .006;
+        else { const k = camRig.dist * .0017, cy = Math.cos(camRig.yaw), sy = Math.sin(camRig.yaw); camRig.goal.x -= (cy * dx + sy * dy) * k; camRig.goal.z -= (-sy * dx + cy * dy) * k; }
+        drag.x = e.clientX; drag.y = e.clientY;
+        showTip(0, 0, null);
+      }
+      return;
+    }
+    if (battle) { cv.style.cursor = 'grab'; return; }
+    if (G.mode !== 'world' || G.busy) { showHover(null); showTip(0, 0, null); return; }
+    const h = hexAtScreen(e.clientX, e.clientY);
+    showHover(h);
+    showPath(h && REACH && REACH.has(h) ? pathTo(REACH, h) : null);
+    showTip(e.clientX, e.clientY, h ? hexTip(h) : null);
+    cv.style.cursor = h && ((REACH && REACH.has(h)) || (h === G.party.hex && h.poi)) ? 'pointer' : 'grab';
+  });
+  const up = e => {
+    ptrs.delete(e.pointerId);
+    if (ptrs.size < 2) pinch = 0;
+    if (drag && !drag.moved && G && G.mode === 'world') onHexClick(hexAtScreen(e.clientX, e.clientY));
+    if (!ptrs.size) drag = null;
+  };
+  cv.addEventListener('pointerup', up);
+  cv.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); drag = null; });
+  cv.addEventListener('pointerleave', () => { showHover(null); showTip(0, 0, null); showPath(null); });
+  cv.addEventListener('wheel', e => { e.preventDefault(); const k = e.deltaY > 0 ? 1.12 : .89; if (G && G.mode === 'battle') zoomBattleCam(k); else camRig.goalDist = clamp(camRig.goalDist * k, 9, 40); }, { passive: false });
+  addEventListener('keydown', e => {
+    if (!G || e.target.closest('input,textarea')) return;
+    if (G.mode === 'world') {
+      if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); endTurn(); }
+      if (e.code === 'KeyC') camRig.goal.set(G.party.hex.x, 0, G.party.hex.z);
+      if (e.code === 'KeyQ') camRig.yaw += .35;
+      if (e.code === 'KeyE') camRig.yaw -= .35;
+    } else if (G.mode === 'battle') {
+      if (e.code === 'KeyQ') orbitBattleCam(-60, 0);
+      if (e.code === 'KeyE') orbitBattleCam(60, 0);
+      if (e.code === 'KeyC') resetBattleCam();
+      const i = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
+      if (B.sel && i >= 0 && B.sel.u.abilities[i]) { B.sel.ab = B.sel.u.abilities[i]; B.sel.item = null; B.sel.focus = 0; renderActionBar(); }
+    }
+    if (e.code === 'Escape') $('#help').hidden = true;
+  });
+  $('#btn-end').onclick = endTurn;
+  $('#btn-rest').onclick = rest;
+  $('#btn-center').onclick = () => camRig.goal.set(G.party.hex.x, 0, G.party.hex.z);
+  $('#btn-help').onclick = () => { $('#help').hidden = false; };
+  $('#help-close').onclick = () => { $('#help').hidden = true; };
+  $('#btn-bcam').onclick = () => resetBattleCam();
+  $('#btn-start').onclick = startPlay;
+  $('#btn-reseed').onclick = () => newGame(1 + Math.floor(Math.random() * 9999));
+  $('#party').addEventListener('click', e => { const b = e.target.closest('[data-use]'); if (b) useItem(b.dataset.use, Number(b.dataset.i)); });
+  $('#actionbar').addEventListener('click', onActionClick);
+  $('#endscreen').addEventListener('click', e => { const b = e.target.closest('[data-new]'); if (b) { const s = b.dataset.new === 'same' ? G.seed : 1 + Math.floor(Math.random() * 9999); newGame(s); startPlay(); } });
+}
+function onResize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(.05, (now - lastT) / 1000 || 0);
+  lastT = now; clockT += dt;
+  updateTweens(dt);
+  if (G.mode === 'battle' || (G.mode === 'over' && B.units.length)) { updateBattle(dt, clockT); renderer.render(B.scene, B.cam); }
+  else {
+    if (!partyMoving && G.party.hex) partyObj.position.y = G.party.hex.curY;
+    updateWorld(dt, clockT);
+    renderer.render(scene, camera);
+  }
+}
+function boot() {
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas: $('#gl'), antialias: true, powerPreference: 'high-performance' });
+  } catch (err) {
+    $('#title').innerHTML = '<div class="title-card"><h1>Нужен WebGL</h1><p>Браузер не смог создать 3D-контекст. Откройте страницу в свежем Chrome, Firefox или Safari с включённым аппаратным ускорением.</p></div>';
+    return;
+  }
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, .5, 300);
+  initBattle();
+  newGame(7);
+  initInput();
+  onResize();
+  addEventListener('resize', onResize);
+  requestAnimationFrame(frame);
+  window.__ftk = { get G() { return G; }, get MAP() { return MAP; }, get REACH() { return REACH; }, B, speed: v => { TIME_SCALE = v; }, newGame, startPlay, onHexClick, endTurn, startBattle, openDialog, triggerPoi, DIALOGS, revealAround, giveSeal, camRig, bcam, setLighting, get revealAnims() { return revealAnims; } };
+}
+boot();
+
+})();
+</script>
+</body>
+</html>
