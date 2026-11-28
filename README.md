@@ -20,6 +20,12 @@ sh build.sh        # concatenates src/*.js into src/template.html -> dist/index.
 
 The build needs only Node (for a syntax check and the template substitution).
 
+## Deploy
+
+`vercel.json` describes a static deployment: Vercel runs `sh build.sh` and serves
+`dist/`. With the repository linked to a Vercel project, pushes to `main` go to
+production and every other branch or pull request gets a preview URL.
+
 ## Source layout
 
 | File | Contents |
